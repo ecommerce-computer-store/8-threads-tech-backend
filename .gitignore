@@ -1,0 +1,28 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Java / Maven
+backend/target/
+backend/.mvn/repository/
+*.class
+*.jar
+*.war
+
+# Spring Boot
+backend/src/main/resources/application-local.properties
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.suo
+*.user
+
+# Env
+.env
+.env.local
