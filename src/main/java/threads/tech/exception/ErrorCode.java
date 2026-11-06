@@ -1,0 +1,30 @@
+package threads.tech.exception;
+
+import lombok.Getter;
+import org.springframework.http.HttpStatus;
+
+@Getter
+public enum ErrorCode {
+    // Hệ thống chung
+    INTERNAL_SERVER_ERROR("ERR_INTERNAL_500", "Lỗi hệ thống nội bộ", HttpStatus.INTERNAL_SERVER_ERROR),
+    INVALID_REQUEST("ERR_BAD_REQUEST_400", "Yêu cầu không hợp lệ", HttpStatus.BAD_REQUEST),
+
+    // Tài nguyên & Dữ liệu
+    RESOURCE_NOT_FOUND("ERR_NOT_FOUND_404", "Không tìm thấy tài nguyên", HttpStatus.NOT_FOUND),
+    DUPLICATE_RESOURCE("ERR_CONFLICT_409", "Dữ liệu đã tồn tại", HttpStatus.CONFLICT),
+
+    // Người dùng / Xác thực
+    USER_NOT_FOUND("ERR_USER_404", "Không tìm thấy người dùng", HttpStatus.NOT_FOUND),
+    EMAIL_ALREADY_EXISTS("ERR_USER_CONFLICT_409", "Email đã được sử dụng", HttpStatus.CONFLICT),
+    INVALID_CREDENTIALS("ERR_AUTH_401", "Thông tin xác thực không chính xác", HttpStatus.UNAUTHORIZED);
+
+    private final String code;
+    private final String message;
+    private final HttpStatus httpStatus;
+
+    ErrorCode(String code, String message, HttpStatus httpStatus) {
+        this.code = code;
+        this.message = message;
+        this.httpStatus = httpStatus;
+    }
+}

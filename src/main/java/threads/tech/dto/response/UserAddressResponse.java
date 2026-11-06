@@ -1,0 +1,21 @@
+package threads.tech.dto.response;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class UserAddressResponse {
+    private Long id;
+    private String receiverName;
+    private String receiverPhone;
+    private String province;
+    private String district;
+    private String ward;
+    private String addressLine;
+    private Boolean isDefault;
+}

@@ -1,0 +1,73 @@
+package threads.tech.controller;
+
+import jakarta.validation.Valid;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+
+import threads.tech.common.api.ApiResponse;
+import threads.tech.dto.request.RegisterRequest;
+import threads.tech.dto.request.LoginRequest;
+import threads.tech.dto.request.VerifyOtpRequest;
+import threads.tech.dto.response.AuthResponse;
+
+import threads.tech.service.AuthService;
+
+@RestController
+@RequestMapping("/api/auth")
+@RequiredArgsConstructor
+public class AuthController {
+
+    private final AuthService authService;
+
+    // UC01: Đăng ký
+    @PostMapping("/register")
+    public ResponseEntity<?> register(
+            @Valid @RequestBody RegisterRequest request
+    ) {
+
+        authService.register(request);
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Đăng ký thành công. Vui lòng kiểm tra email để lấy OTP",
+                        null
+                )
+        );
+    }
+
+    // UC01: Xác thực OTP
+    @PostMapping("/verify-email")
+    public ResponseEntity<?> verifyEmail(
+            @Valid @RequestBody VerifyOtpRequest request
+    ) {
+
+        authService.verifyEmail(request);
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Xác thực email thành công",
+                        null
+                )
+        );
+    }
+
+    // UC02: Đăng nhập
+    @PostMapping("/login")
+    public ResponseEntity<?> login(
+            @Valid @RequestBody LoginRequest request
+    ) {
+
+        AuthResponse result = authService.login(request);
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Đăng nhập thành công",
+                        result
+                )
+        );
+    }
+}
