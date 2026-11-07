@@ -54,9 +54,12 @@ public class SecurityConfig {
                                 "/api/auth/reset-password"
                         ).permitAll()
 
+                        // Category không cần đăng nhập
+                        .requestMatchers("/api/categories/**").permitAll()
+                        .requestMatchers("/api/products/**").permitAll()
+
                         // Chức năng Admin
-                        .requestMatchers("/api/admin/**")
-                        .hasRole("ADMIN")
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
                         // Các API còn lại phải đăng nhập
                         .anyRequest().authenticated()
