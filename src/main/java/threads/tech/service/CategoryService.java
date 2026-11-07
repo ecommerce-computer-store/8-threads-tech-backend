@@ -1,4 +1,3 @@
-
 package threads.tech.service;
 
 import lombok.RequiredArgsConstructor;
@@ -7,6 +6,9 @@ import org.springframework.transaction.annotation.Transactional;
 import threads.tech.dto.request.category.CategoryRequest;
 import threads.tech.dto.response.category.CategoryResponse;
 import threads.tech.entity.Category;
+import threads.tech.exception.BusinessException;
+import threads.tech.exception.ErrorCode;
+import threads.tech.mapper.CategoryMapper;
 import threads.tech.repository.CategoryRepository;
 
 import java.util.List;
@@ -17,139 +19,132 @@ import java.util.List;
 public class CategoryService {
 
     private final CategoryRepository categoryRepository;
+    private final CategoryMapper categoryMapper;
 
-    // READ: Lấy tất cả Category
+    // Lấy danh sách
     @Transactional(readOnly = true)
     public List<CategoryResponse> getAll() {
         return categoryRepository.findAll()
                 .stream()
-                .map(this::toResponse)
+                .map(categoryMapper::toResponse)
                 .toList();
     }
 
-    // READ: Lấy Category theo ID
+    // Lấy theo ID
     @Transactional(readOnly = true)
     public CategoryResponse getById(Long id) {
-        return toResponse(findCategory(id));
+        return categoryMapper.toResponse(findCategory(id));
     }
 
-    // CREATE: Thêm Category
+    // Thêm
     public CategoryResponse create(CategoryRequest request) {
 
         if (categoryRepository.existsBySlug(request.getSlug())) {
-            throw new RuntimeException("Slug đã tồn tại");
+            throw new BusinessException(
+                    ErrorCode.DUPLICATE_RESOURCE,
+                    "Slug danh mục đã tồn tại"
+            );
         }
 
-        Category category = new Category();
+        validateStatus(request.getStatus());
 
-        category.setName(request.getName());
-        category.setSlug(request.getSlug());
-        category.setDescription(request.getDescription());
-        category.setStatus(
-                request.getStatus() == null ? "ACTIVE" : request.getStatus()
+        Category category = categoryMapper.toEntity(request);
+        category.setParent(findParent(request.getParentId()));
+        category.setStatus(getStatus(request.getStatus()));
+
+        return categoryMapper.toResponse(
+                categoryRepository.save(category)
         );
-
-        if (request.getParentId() != null) {
-            category.setParent(findCategory(request.getParentId()));
-        }
-
-        validateStatus(category.getStatus());
-
-        return toResponse(categoryRepository.save(category));
     }
 
-    // UPDATE: Cập nhật Category
+    // Cập nhật
     public CategoryResponse update(Long id, CategoryRequest request) {
 
         Category category = findCategory(id);
 
         if (categoryRepository.existsBySlugAndIdNot(
                 request.getSlug(), id)) {
-            throw new RuntimeException("Slug đã tồn tại");
+
+            throw new BusinessException(
+                    ErrorCode.DUPLICATE_RESOURCE,
+                    "Slug danh mục đã tồn tại"
+            );
         }
 
-        category.setName(request.getName());
-        category.setSlug(request.getSlug());
-        category.setDescription(request.getDescription());
+        validateStatus(request.getStatus());
+        validateParent(request.getParentId(), id);
 
-        if (request.getStatus() != null) {
-            validateStatus(request.getStatus());
-            category.setStatus(request.getStatus());
-        }
+        categoryMapper.updateEntity(request, category);
+        category.setParent(findParent(request.getParentId()));
+        category.setStatus(getStatus(request.getStatus()));
 
-        if (request.getParentId() != null) {
-
-            Category parent = findCategory(request.getParentId());
-
-            validateParent(id, parent);
-
-            category.setParent(parent);
-
-        } else {
-            category.setParent(null);
-        }
-
-        return toResponse(categoryRepository.save(category));
+        return categoryMapper.toResponse(
+                categoryRepository.save(category)
+        );
     }
 
-    // DELETE: Xóa Category
+    // Xóa
     public void delete(Long id) {
         Category category = findCategory(id);
         categoryRepository.delete(category);
     }
 
-    // Tìm Category theo ID
+    // Tìm danh mục
     private Category findCategory(Long id) {
         return categoryRepository.findById(id)
-                .orElseThrow(() ->
-                        new RuntimeException("Không tìm thấy Category: " + id));
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy danh mục với ID: " + id
+                ));
     }
 
-    // Chuyển Entity sang Response DTO
-    private CategoryResponse toResponse(Category category) {
-
-        return CategoryResponse.builder()
-                .id(category.getId())
-                .parentId(
-                        category.getParent() == null
-                                ? null
-                                : category.getParent().getId()
-                )
-                .parentName(
-                        category.getParent() == null
-                                ? null
-                                : category.getParent().getName()
-                )
-                .name(category.getName())
-                .slug(category.getSlug())
-                .description(category.getDescription())
-                .status(category.getStatus())
-                .build();
-    }
-
-    // Kiểm tra trạng thái
-    private void validateStatus(String status) {
-        if (!status.equals("ACTIVE") && !status.equals("INACTIVE")) {
-            throw new RuntimeException(
-                    "Status chỉ nhận ACTIVE hoặc INACTIVE"
-            );
+    // Tìm danh mục cha
+    private Category findParent(Long parentId) {
+        if (parentId == null) {
+            return null;
         }
+
+        return findCategory(parentId);
     }
 
-    // Không cho phép danh mục con trở thành cha của chính nó
-    private void validateParent(Long categoryId, Category parent) {
+    // Không cho phép danh mục làm cha của chính nó hoặc hậu duệ của nó
+    private void validateParent(Long parentId, Long currentId) {
 
-        Category current = parent;
+        if (parentId == null) {
+            return;
+        }
 
-        while (current != null) {
+        Category parent = findCategory(parentId);
 
-            if (current.getId().equals(categoryId)) {
-                throw new RuntimeException(
+        while (parent != null) {
+
+            if (parent.getId().equals(currentId)) {
+                throw new BusinessException(
+                        ErrorCode.INVALID_REQUEST,
                         "Không thể chọn danh mục con làm danh mục cha"
                 );
             }
 
-            current = current.getParent();
+            parent = parent.getParent();
         }
+    }
+
+    private void validateStatus(String status) {
+        if (status != null
+                && !status.isBlank()
+                && !status.equals("ACTIVE")
+                && !status.equals("INACTIVE")) {
+
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Trạng thái chỉ được ACTIVE hoặc INACTIVE"
+            );
+        }
+    }
+
+    private String getStatus(String status) {
+        return status == null || status.isBlank()
+                ? "ACTIVE"
+                : status;
     }
 }
