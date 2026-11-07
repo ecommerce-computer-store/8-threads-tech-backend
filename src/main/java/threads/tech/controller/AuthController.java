@@ -9,10 +9,10 @@ import org.springframework.web.bind.annotation.*;
 
 
 import threads.tech.common.api.ApiResponse;
-import threads.tech.dto.request.RegisterRequest;
-import threads.tech.dto.request.LoginRequest;
-import threads.tech.dto.request.VerifyOtpRequest;
-import threads.tech.dto.response.AuthResponse;
+import threads.tech.dto.request.auth.RegisterRequest;
+import threads.tech.dto.request.auth.LoginRequest;
+import threads.tech.dto.request.auth.VerifyOtpRequest;
+import threads.tech.dto.response.auth.AuthResponse;
 
 import threads.tech.service.AuthService;
 

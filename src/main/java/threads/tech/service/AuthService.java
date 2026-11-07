@@ -18,10 +18,10 @@ import threads.tech.repository.RoleRepository;
 import threads.tech.repository.UserSessionRepository;
 import threads.tech.repository.EmailOtpRepository;
 
-import threads.tech.dto.request.RegisterRequest;
-import threads.tech.dto.request.LoginRequest;
-import threads.tech.dto.request.VerifyOtpRequest;
-import threads.tech.dto.response.AuthResponse;
+import threads.tech.dto.request.auth.RegisterRequest;
+import threads.tech.dto.request.auth.LoginRequest;
+import threads.tech.dto.request.auth.VerifyOtpRequest;
+import threads.tech.dto.response.auth.AuthResponse;
 import threads.tech.dto.response.UserProfileResponse;
 
 import threads.tech.security.JwtService;

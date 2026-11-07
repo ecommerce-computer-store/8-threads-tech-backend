@@ -1,10 +1,15 @@
+
 package threads.tech.entity;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import threads.tech.common.persistence.AuditableEntity;
 
-import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "products")
@@ -38,21 +43,23 @@ public class Product extends AuditableEntity {
     @Column(columnDefinition = "LONGTEXT")
     private String description;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "JSON")
-    private String specifications;
+    private JsonNode specifications;
 
-    @Column(nullable = false, precision = 15, scale = 2)
-    private BigDecimal price;
-
-    @Column(name = "compare_at_price", precision = 15, scale = 2)
-    private BigDecimal compareAtPrice;
-
-    @Column(name = "stock_quantity", nullable = false)
-    private Integer stockQuantity;
-
+    @Builder.Default
     @Column(name = "view_count", nullable = false)
-    private Long viewCount;
+    private Long viewCount = 0L;
 
+    @Builder.Default
     @Column(nullable = false, length = 20)
-    private String status;
+    private String status = "ACTIVE";
+
+    // Các cấu hình của sản phẩm
+    @Builder.Default
+    @OneToMany(
+            mappedBy = "product",
+            cascade = CascadeType.ALL
+    )
+    private List<ProductVariant> variants = new ArrayList<>();
 }

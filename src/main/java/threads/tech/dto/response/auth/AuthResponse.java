@@ -1,10 +1,11 @@
 
-package threads.tech.dto.response;
+package threads.tech.dto.response.auth;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import threads.tech.dto.response.UserProfileResponse;
 
 import java.time.LocalDateTime;
 
