@@ -1,5 +1,6 @@
 package threads.tech.exception;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -13,37 +14,71 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // Xử lý các ngoại lệ nghiệp vụ (BusinessException và các lớp con)
+    // Xử lý lỗi nghiệp vụ
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException ex) {
+    public ResponseEntity<ApiResponse<Void>> handleBusinessException(
+            BusinessException ex) {
+
         ErrorCode errorCode = ex.getErrorCode();
+
         ApiResponse<Void> response = ApiResponse.error(ex.getMessage());
-        return ResponseEntity.status(errorCode.getHttpStatus()).body(response);
+
+        return ResponseEntity
+                .status(errorCode.getHttpStatus())
+                .body(response);
     }
 
-    // Xử lý lỗi validate dữ liệu đầu vào từ DTO (@Valid)
+    // Xử lý lỗi validation từ DTO (@Valid)
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiResponse> handleValidationExceptions(MethodArgumentNotValidException ex) {
+    public ResponseEntity<ApiResponse<Map<String, String>>> handleValidationExceptions(
+            MethodArgumentNotValidException ex) {
+
         Map<String, String> errors = new HashMap<>();
+
         ex.getBindingResult().getAllErrors().forEach(error -> {
             String fieldName = ((FieldError) error).getField();
             String errorMessage = error.getDefaultMessage();
+
             errors.put(fieldName, errorMessage);
         });
 
-        ApiResponse response = ApiResponse.builder()
+        ApiResponse<Map<String, String>> response = ApiResponse
+                .<Map<String, String>>builder()
                 .success(false)
                 .message("Dữ liệu không hợp lệ")
                 .data(errors)
                 .build();
 
-        return ResponseEntity.status(ErrorCode.INVALID_REQUEST.getHttpStatus()).body(response);
+        return ResponseEntity
+                .status(ErrorCode.INVALID_REQUEST.getHttpStatus())
+                .body(response);
     }
 
-    // Xử lý các ngoại lệ hệ thống không lường trước khác
+    // Xử lý lỗi ràng buộc database
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDataIntegrityException(
+            DataIntegrityViolationException ex) {
+
+        ApiResponse<Void> response = ApiResponse.error(
+                "Dữ liệu đang được sử dụng hoặc đã tồn tại"
+        );
+
+        return ResponseEntity
+                .status(ErrorCode.DUPLICATE_RESOURCE.getHttpStatus())
+                .body(response);
+    }
+
+    // Xử lý lỗi hệ thống
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleGlobalException(Exception ex) {
-        ApiResponse<Void> response = ApiResponse.error("Lỗi hệ thống nội bộ: " + ex.getMessage());
-        return ResponseEntity.status(ErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus()).body(response);
+    public ResponseEntity<ApiResponse<Void>> handleGlobalException(
+            Exception ex) {
+
+        ApiResponse<Void> response = ApiResponse.error(
+                ErrorCode.INTERNAL_SERVER_ERROR.getMessage()
+        );
+
+        return ResponseEntity
+                .status(ErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus())
+                .body(response);
     }
 }

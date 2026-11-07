@@ -8,6 +8,9 @@ import threads.tech.dto.response.product.ProductResponse;
 import threads.tech.entity.Brand;
 import threads.tech.entity.Category;
 import threads.tech.entity.Product;
+import threads.tech.exception.BusinessException;
+import threads.tech.exception.ErrorCode;
+import threads.tech.mapper.ProductMapper;
 import threads.tech.repository.BrandRepository;
 import threads.tech.repository.CategoryRepository;
 import threads.tech.repository.ProductRepository;
@@ -22,153 +25,140 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final BrandRepository brandRepository;
+    private final ProductMapper productMapper;
 
-    // Lấy tất cả sản phẩm
+    // Lấy danh sách
     @Transactional(readOnly = true)
     public List<ProductResponse> getAll() {
         return productRepository.findAll()
                 .stream()
-                .map(this::toResponse)
+                .map(productMapper::toResponse)
                 .toList();
     }
 
-    // Lấy sản phẩm theo ID
+    // Lấy theo ID
     @Transactional(readOnly = true)
     public ProductResponse getById(Long id) {
-        return toResponse(findProduct(id));
+        return productMapper.toResponse(findProduct(id));
     }
 
-    // Thêm sản phẩm
+    // Thêm
     public ProductResponse create(ProductRequest request) {
 
-        // Kiểm tra SKU trùng
         if (productRepository.existsBySku(request.getSku())) {
-            throw new RuntimeException("SKU sản phẩm đã tồn tại");
+            throw new BusinessException(
+                    ErrorCode.DUPLICATE_RESOURCE,
+                    "SKU sản phẩm đã tồn tại"
+            );
         }
 
-        // Kiểm tra slug trùng
         if (productRepository.existsBySlug(request.getSlug())) {
-            throw new RuntimeException("Slug sản phẩm đã tồn tại");
+            throw new BusinessException(
+                    ErrorCode.DUPLICATE_RESOURCE,
+                    "Slug sản phẩm đã tồn tại"
+            );
         }
 
-        Product product = new Product();
+        validateStatus(request.getStatus());
+
+        Product product = productMapper.toEntity(request);
 
         product.setCategory(findCategory(request.getCategoryId()));
         product.setBrand(findBrand(request.getBrandId()));
-
-        product.setSku(request.getSku());
-        product.setName(request.getName());
-        product.setSlug(request.getSlug());
-        product.setShortDescription(request.getShortDescription());
-        product.setDescription(request.getDescription());
-        product.setSpecifications(request.getSpecifications());
-
         product.setViewCount(0L);
-        product.setStatus(validateStatus(request.getStatus()));
+        product.setStatus(getStatus(request.getStatus()));
 
-        return toResponse(productRepository.save(product));
+        return productMapper.toResponse(
+                productRepository.save(product)
+        );
     }
 
-    // Cập nhật sản phẩm
+    // Cập nhật
     public ProductResponse update(Long id, ProductRequest request) {
 
         Product product = findProduct(id);
 
-        // Kiểm tra SKU trùng với sản phẩm khác
-        if (productRepository.existsBySkuAndIdNot(request.getSku(), id)) {
-            throw new RuntimeException("SKU sản phẩm đã tồn tại");
+        if (productRepository.existsBySkuAndIdNot(
+                request.getSku(), id)) {
+
+            throw new BusinessException(
+                    ErrorCode.DUPLICATE_RESOURCE,
+                    "SKU sản phẩm đã tồn tại"
+            );
         }
 
-        // Kiểm tra slug trùng với sản phẩm khác
-        if (productRepository.existsBySlugAndIdNot(request.getSlug(), id)) {
-            throw new RuntimeException("Slug sản phẩm đã tồn tại");
+        if (productRepository.existsBySlugAndIdNot(
+                request.getSlug(), id)) {
+
+            throw new BusinessException(
+                    ErrorCode.DUPLICATE_RESOURCE,
+                    "Slug sản phẩm đã tồn tại"
+            );
         }
+
+        validateStatus(request.getStatus());
+
+        productMapper.updateEntity(request, product);
 
         product.setCategory(findCategory(request.getCategoryId()));
         product.setBrand(findBrand(request.getBrandId()));
+        product.setStatus(getStatus(request.getStatus()));
 
-        product.setSku(request.getSku());
-        product.setName(request.getName());
-        product.setSlug(request.getSlug());
-        product.setShortDescription(request.getShortDescription());
-        product.setDescription(request.getDescription());
-        product.setSpecifications(request.getSpecifications());
-
-        product.setStatus(validateStatus(request.getStatus()));
-
-        return toResponse(productRepository.save(product));
+        return productMapper.toResponse(
+                productRepository.save(product)
+        );
     }
 
-    // Xóa sản phẩm
+    // Xóa
     public void delete(Long id) {
         Product product = findProduct(id);
         productRepository.delete(product);
     }
 
-    // Tìm sản phẩm
     private Product findProduct(Long id) {
         return productRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm"));
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy sản phẩm với ID: " + id
+                ));
     }
 
-    // Tìm danh mục
     private Category findCategory(Long id) {
         return categoryRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy danh mục"));
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy danh mục với ID: " + id
+                ));
     }
 
-    // Tìm thương hiệu (brandId có thể null)
     private Brand findBrand(Long id) {
         if (id == null) {
             return null;
         }
 
         return brandRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy thương hiệu"));
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy thương hiệu với ID: " + id
+                ));
     }
 
-    // Kiểm tra trạng thái
-    private String validateStatus(String status) {
-        if (status == null || status.isBlank()) {
-            return "ACTIVE";
-        }
+    private void validateStatus(String status) {
+        if (status != null
+                && !status.isBlank()
+                && !status.equals("ACTIVE")
+                && !status.equals("INACTIVE")) {
 
-        if (!status.equals("ACTIVE") && !status.equals("INACTIVE")) {
-            throw new RuntimeException("Trạng thái chỉ được ACTIVE hoặc INACTIVE");
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Trạng thái chỉ được ACTIVE hoặc INACTIVE"
+            );
         }
-
-        return status;
     }
 
-    // Chuyển Entity thành Response DTO
-    private ProductResponse toResponse(Product product) {
-
-        ProductResponse response = new ProductResponse();
-
-        response.setId(product.getId());
-
-        response.setCategoryId(product.getCategory().getId());
-        response.setCategoryName(product.getCategory().getName());
-
-        if (product.getBrand() != null) {
-            response.setBrandId(product.getBrand().getId());
-            response.setBrandName(product.getBrand().getName());
-        }
-
-        response.setSku(product.getSku());
-        response.setName(product.getName());
-        response.setSlug(product.getSlug());
-
-        response.setShortDescription(product.getShortDescription());
-        response.setDescription(product.getDescription());
-        response.setSpecifications(product.getSpecifications());
-
-        response.setViewCount(product.getViewCount());
-        response.setStatus(product.getStatus());
-
-        response.setCreatedAt(product.getCreatedAt());
-        response.setUpdatedAt(product.getUpdatedAt());
-
-        return response;
+    private String getStatus(String status) {
+        return status == null || status.isBlank()
+                ? "ACTIVE"
+                : status;
     }
 }
