@@ -59,4 +59,12 @@ public class Product extends AuditableEntity {
             orphanRemoval = true
     )
     private List<ProductVariant> variants = new ArrayList<>();
+
+    @Builder.Default
+    @OneToMany(
+            mappedBy = "product",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true
+    )
+    private List<ProductImage> images = new ArrayList<>();
 }
