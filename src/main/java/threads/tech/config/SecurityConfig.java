@@ -22,7 +22,7 @@ import threads.tech.security.JwtAuthenticationFilter;
 @Configuration
 @EnableMethodSecurity
 @RequiredArgsConstructor
-public class SecurityConfig {
+public class    SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
@@ -53,6 +53,8 @@ public class SecurityConfig {
                                 "/api/auth/forgot-password",
                                 "/api/auth/reset-password"
                         ).permitAll()
+                        .requestMatchers("/api/chat").permitAll()
+                        .requestMatchers("/api/chat/stream").permitAll()
 
                         // Category không cần đăng nhập
                         .requestMatchers("/api/categories/**").permitAll()
