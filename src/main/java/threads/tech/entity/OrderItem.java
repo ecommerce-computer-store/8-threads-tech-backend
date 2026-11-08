@@ -1,3 +1,4 @@
+
 package threads.tech.entity;
 
 import jakarta.persistence.*;
@@ -22,6 +23,10 @@ public class OrderItem extends CreatedAtEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_variant_id", nullable = false)
+    private ProductVariant productVariant;
 
     @Column(name = "product_name", nullable = false, length = 255)
     private String productName;

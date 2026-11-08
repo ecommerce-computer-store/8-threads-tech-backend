@@ -56,6 +56,20 @@ public class ProductController {
         );
     }
 
+    @PostMapping("/bulk")
+    public ResponseEntity<ApiResponse<List<ProductResponse>>> createMany(
+            @RequestBody List<ProductRequest> requests) {
+
+        List<ProductResponse> products = productService.createMany(requests);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(
+                        "Thêm danh sách sản phẩm thành công",
+                        products
+                ));
+    }
+
     // PUT: Cập nhật sản phẩm
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<ProductResponse>> update(

@@ -1,12 +1,10 @@
 package threads.tech.dto.response.product;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -22,17 +20,19 @@ public class ProductResponse {
     private Long brandId;
     private String brandName;
 
-    private String sku;
     private String name;
     private String slug;
 
     private String shortDescription;
     private String description;
+
     private JsonNode specifications;
 
     private Long viewCount;
 
     private String status;
+
+    private List<ProductVariantResponse> variants;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
