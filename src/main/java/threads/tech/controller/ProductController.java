@@ -5,6 +5,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import threads.tech.common.api.ApiResponse;
+import threads.tech.common.api.PageResponse;
+import threads.tech.common.constant.PagingConstants;
 import threads.tech.dto.request.product.ProductRequest;
 import threads.tech.dto.response.product.ProductResponse;
 import threads.tech.service.ProductService;
@@ -20,12 +22,22 @@ public class ProductController {
 
     // GET: Lấy danh sách sản phẩm
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ProductResponse>>> getAll() {
+    public ResponseEntity<ApiResponse<PageResponse<ProductResponse>>> getAll(
+            @RequestParam(defaultValue = PagingConstants.DEFAULT_PAGE_NUMBER)
+            int page,
 
+            @RequestParam(defaultValue = PagingConstants.DEFAULT_PAGE_SIZE)
+            int size,
+
+            @RequestParam(defaultValue = PagingConstants.DEFAULT_SORT_BY)
+            String sortBy,
+
+            @RequestParam(defaultValue = PagingConstants.DEFAULT_SORT_DIRECTION)
+            String sortDirection
+    ) {
         return ResponseEntity.ok(
                 ApiResponse.success(
-                        "Lấy danh sách sản phẩm thành công",
-                        productService.getAll()
+                        productService.getAll(page, size, sortBy, sortDirection)
                 )
         );
     }
