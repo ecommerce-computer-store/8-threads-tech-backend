@@ -9,6 +9,7 @@ import threads.tech.common.persistence.AuditableEntity;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Entity
 @Table(name = "products")
@@ -41,7 +42,7 @@ public class Product extends AuditableEntity {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "JSON")
-    private JsonNode specifications;
+    private Map<String, Object> specifications;
 
     @Builder.Default
     @Column(name = "view_count", nullable = false)

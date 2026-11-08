@@ -5,6 +5,7 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder
@@ -26,7 +27,7 @@ public class ProductResponse {
     private String shortDescription;
     private String description;
 
-    private JsonNode specifications;
+    private Map<String, Object> specifications;
 
     private Long viewCount;
 
