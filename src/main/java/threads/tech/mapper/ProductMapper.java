@@ -1,27 +1,23 @@
 package threads.tech.mapper;
 
-import org.mapstruct.Builder;
-import org.mapstruct.Mapper;
-import org.mapstruct.Mapping;
-import org.mapstruct.MappingTarget;
+import org.mapstruct.*;
 import threads.tech.dto.request.product.ProductRequest;
 import threads.tech.dto.response.product.ProductResponse;
 import threads.tech.entity.Product;
 
 @Mapper(
         componentModel = "spring",
+        uses = ProductVariantMapper.class,
         builder = @Builder(disableBuilder = true)
 )
 public interface ProductMapper {
 
-    // Entity -> Response DTO
     @Mapping(target = "categoryId", source = "category.id")
     @Mapping(target = "categoryName", source = "category.name")
     @Mapping(target = "brandId", source = "brand.id")
     @Mapping(target = "brandName", source = "brand.name")
     ProductResponse toResponse(Product product);
 
-    // Request DTO -> Entity
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "category", ignore = true)
     @Mapping(target = "brand", ignore = true)
@@ -31,7 +27,6 @@ public interface ProductMapper {
     @Mapping(target = "updatedAt", ignore = true)
     Product toEntity(ProductRequest request);
 
-    // Cập nhật Entity từ Request DTO
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "category", ignore = true)
     @Mapping(target = "brand", ignore = true)

@@ -4,18 +4,16 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import threads.tech.dto.request.product.ProductRequest;
+import threads.tech.dto.request.product.ProductVariantRequest;
 import threads.tech.dto.response.product.ProductResponse;
-import threads.tech.entity.Brand;
-import threads.tech.entity.Category;
-import threads.tech.entity.Product;
+import threads.tech.entity.*;
 import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
 import threads.tech.mapper.ProductMapper;
-import threads.tech.repository.BrandRepository;
-import threads.tech.repository.CategoryRepository;
-import threads.tech.repository.ProductRepository;
+import threads.tech.mapper.ProductVariantMapper;
+import threads.tech.repository.*;
 
-import java.util.List;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -23,9 +21,12 @@ import java.util.List;
 public class ProductService {
 
     private final ProductRepository productRepository;
+    private final ProductVariantRepository productVariantRepository;
     private final CategoryRepository categoryRepository;
     private final BrandRepository brandRepository;
+
     private final ProductMapper productMapper;
+    private final ProductVariantMapper productVariantMapper;
 
     // Lấy danh sách
     @Transactional(readOnly = true)
@@ -42,15 +43,15 @@ public class ProductService {
         return productMapper.toResponse(findProduct(id));
     }
 
-    // Thêm
-    public ProductResponse create(ProductRequest request) {
+    // Thêm nhiều sản phẩm
+    public List<ProductResponse> createMany(List<ProductRequest> requests) {
+        return requests.stream()
+                .map(this::create)
+                .toList();
+    }
 
-        if (productRepository.existsBySku(request.getSku())) {
-            throw new BusinessException(
-                    ErrorCode.DUPLICATE_RESOURCE,
-                    "SKU sản phẩm đã tồn tại"
-            );
-        }
+    // Thêm sản phẩm và các phiên bản
+    public ProductResponse create(ProductRequest request) {
 
         if (productRepository.existsBySlug(request.getSlug())) {
             throw new BusinessException(
@@ -68,24 +69,46 @@ public class ProductService {
         product.setViewCount(0L);
         product.setStatus(getStatus(request.getStatus()));
 
+        // Tạo các phiên bản
+        if (request.getVariants() != null) {
+            Set<String> skus = new HashSet<>();
+
+            for (ProductVariantRequest variantRequest : request.getVariants()) {
+
+                validateVariant(variantRequest);
+
+                String sku = variantRequest.getSku();
+
+                if (!skus.add(sku) || productVariantRepository.existsBySku(sku)) {
+                    throw new BusinessException(
+                            ErrorCode.DUPLICATE_RESOURCE,
+                            "SKU phiên bản đã tồn tại: " + sku
+                    );
+                }
+
+                ProductVariant variant =
+                        productVariantMapper.toEntity(variantRequest);
+
+                variant.setProduct(product);
+                variant.setStatus(getStatus(variantRequest.getStatus()));
+
+                if (variant.getStockQuantity() == null) {
+                    variant.setStockQuantity(0);
+                }
+
+                product.getVariants().add(variant);
+            }
+        }
+
         return productMapper.toResponse(
                 productRepository.save(product)
         );
     }
 
-    // Cập nhật
+    // Cập nhật sản phẩm và các phiên bản
     public ProductResponse update(Long id, ProductRequest request) {
 
         Product product = findProduct(id);
-
-        if (productRepository.existsBySkuAndIdNot(
-                request.getSku(), id)) {
-
-            throw new BusinessException(
-                    ErrorCode.DUPLICATE_RESOURCE,
-                    "SKU sản phẩm đã tồn tại"
-            );
-        }
 
         if (productRepository.existsBySlugAndIdNot(
                 request.getSlug(), id)) {
@@ -104,15 +127,99 @@ public class ProductService {
         product.setBrand(findBrand(request.getBrandId()));
         product.setStatus(getStatus(request.getStatus()));
 
+        // Cập nhật hoặc thêm phiên bản
+        if (request.getVariants() != null) {
+
+            Set<String> skus = new HashSet<>();
+
+            for (ProductVariantRequest variantRequest : request.getVariants()) {
+
+                validateVariant(variantRequest);
+
+                String sku = variantRequest.getSku();
+
+                if (!skus.add(sku)) {
+                    throw new BusinessException(
+                            ErrorCode.DUPLICATE_RESOURCE,
+                            "SKU bị trùng trong danh sách: " + sku
+                    );
+                }
+
+                ProductVariant variant;
+
+                if (variantRequest.getId() == null) {
+
+                    if (productVariantRepository.existsBySku(sku)) {
+                        throw new BusinessException(
+                                ErrorCode.DUPLICATE_RESOURCE,
+                                "SKU phiên bản đã tồn tại: " + sku
+                        );
+                    }
+
+                    variant = productVariantMapper.toEntity(variantRequest);
+                    variant.setProduct(product);
+
+                    product.getVariants().add(variant);
+
+                } else {
+
+                    variant = product.getVariants()
+                            .stream()
+                            .filter(v -> v.getId().equals(variantRequest.getId()))
+                            .findFirst()
+                            .orElseThrow(() -> new BusinessException(
+                                    ErrorCode.RESOURCE_NOT_FOUND,
+                                    "Không tìm thấy phiên bản ID: "
+                                            + variantRequest.getId()
+                            ));
+
+                    if (productVariantRepository.existsBySkuAndIdNot(
+                            sku, variant.getId())) {
+
+                        throw new BusinessException(
+                                ErrorCode.DUPLICATE_RESOURCE,
+                                "SKU phiên bản đã tồn tại: " + sku
+                        );
+                    }
+
+                    productVariantMapper.updateEntity(
+                            variantRequest, variant
+                    );
+                }
+
+                variant.setStatus(getStatus(variantRequest.getStatus()));
+
+                if (variant.getStockQuantity() == null) {
+                    variant.setStockQuantity(0);
+                }
+            }
+        }
+
         return productMapper.toResponse(
                 productRepository.save(product)
         );
     }
 
-    // Xóa
+    // Xóa sản phẩm
     public void delete(Long id) {
         Product product = findProduct(id);
         productRepository.delete(product);
+    }
+
+    private void validateVariant(ProductVariantRequest request) {
+
+        if (request.getSku() == null || request.getSku().isBlank()
+                || request.getName() == null || request.getName().isBlank()
+                || request.getPrice() == null
+                || request.getPrice().signum() < 0) {
+
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "SKU, tên phiên bản và giá bán là bắt buộc; giá không được âm"
+            );
+        }
+
+        validateStatus(request.getStatus());
     }
 
     private Product findProduct(Long id) {

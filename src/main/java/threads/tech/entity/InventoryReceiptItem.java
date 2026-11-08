@@ -1,3 +1,4 @@
+
 package threads.tech.entity;
 
 import jakarta.persistence.*;
@@ -20,8 +21,8 @@ public class InventoryReceiptItem extends BaseEntity {
     private InventoryReceipt receipt;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
+    @JoinColumn(name = "product_variant_id", nullable = false)
+    private ProductVariant productVariant;
 
     @Column(nullable = false)
     private Integer quantity;

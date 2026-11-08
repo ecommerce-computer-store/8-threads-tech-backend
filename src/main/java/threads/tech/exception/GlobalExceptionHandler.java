@@ -1,5 +1,7 @@
+
 package threads.tech.exception;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -11,6 +13,7 @@ import threads.tech.common.api.ApiResponse;
 import java.util.HashMap;
 import java.util.Map;
 
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -18,6 +21,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(
             BusinessException ex) {
+
+        log.warn("Lỗi nghiệp vụ: {}", ex.getMessage());
 
         ErrorCode errorCode = ex.getErrorCode();
 
@@ -59,6 +64,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrityException(
             DataIntegrityViolationException ex) {
 
+        log.error("Lỗi ràng buộc database:", ex);
+
         ApiResponse<Void> response = ApiResponse.error(
                 "Dữ liệu đang được sử dụng hoặc đã tồn tại"
         );
@@ -72,6 +79,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGlobalException(
             Exception ex) {
+
+        log.error("Lỗi hệ thống:", ex);
 
         ApiResponse<Void> response = ApiResponse.error(
                 ErrorCode.INTERNAL_SERVER_ERROR.getMessage()

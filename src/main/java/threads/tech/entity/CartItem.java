@@ -1,3 +1,4 @@
+
 package threads.tech.entity;
 
 import jakarta.persistence.*;
@@ -6,7 +7,10 @@ import threads.tech.common.persistence.AuditableEntity;
 
 @Entity
 @Table(name = "cart_items", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_cart_items_cart_product", columnNames = {"cart_id", "product_id"})
+        @UniqueConstraint(
+                name = "uk_cart_items_cart_variant",
+                columnNames = {"cart_id", "product_variant_id"}
+        )
 })
 @Getter
 @Setter
@@ -20,8 +24,8 @@ public class CartItem extends AuditableEntity {
     private Cart cart;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
+    @JoinColumn(name = "product_variant_id", nullable = false)
+    private ProductVariant productVariant;
 
     @Column(nullable = false)
     private Integer quantity;

@@ -1,4 +1,3 @@
-
 package threads.tech.entity;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,9 +27,6 @@ public class Product extends AuditableEntity {
     @JoinColumn(name = "brand_id")
     private Brand brand;
 
-    @Column(nullable = false, unique = true, length = 80)
-    private String sku;
-
     @Column(nullable = false, length = 255)
     private String name;
 
@@ -55,11 +51,12 @@ public class Product extends AuditableEntity {
     @Column(nullable = false, length = 20)
     private String status = "ACTIVE";
 
-    // Các cấu hình của sản phẩm
+    // Các phiên bản của sản phẩm
     @Builder.Default
     @OneToMany(
             mappedBy = "product",
-            cascade = CascadeType.ALL
+            cascade = CascadeType.ALL,
+            orphanRemoval = true
     )
     private List<ProductVariant> variants = new ArrayList<>();
 }
