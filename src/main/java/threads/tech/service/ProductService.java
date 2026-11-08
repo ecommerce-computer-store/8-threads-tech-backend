@@ -1,8 +1,13 @@
 package threads.tech.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import threads.tech.common.api.PageResponse;
 import threads.tech.dto.request.product.ProductRequest;
 import threads.tech.dto.request.product.ProductVariantRequest;
 import threads.tech.dto.response.product.ProductResponse;
@@ -30,17 +35,83 @@ public class ProductService {
 
     // Lấy danh sách
     @Transactional(readOnly = true)
-    public List<ProductResponse> getAll() {
-        return productRepository.findAll()
-                .stream()
+    public PageResponse<ProductResponse> getAll(
+            int page,
+            int size,
+            String sortBy,
+            String sortDirection
+    ) {
+
+        // Tạo Pageable
+        Sort sort = sortDirection.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+
+        Pageable pageable = PageRequest.of(page, size, sort);
+
+        // Lấy sản phẩm theo trang
+        Page<Product> productPage = productRepository.findAll(pageable);
+
+        List<Product> products = productPage.getContent();
+
+        // Lấy ID sản phẩm
+        List<Long> productIds = products.stream()
+                .map(Product::getId)
+                .toList();
+
+        // Lấy variants của tất cả sản phẩm trong trang
+        List<ProductVariant> variants = productIds.isEmpty()
+                ? new ArrayList<>()
+                : productVariantRepository.findByProductIdIn(productIds);
+
+        // Gom variants theo productId
+        Map<Long, List<ProductVariant>> variantMap = new HashMap<>();
+
+        for (ProductVariant variant : variants) {
+            Long productId = variant.getProduct().getId();
+
+            variantMap.computeIfAbsent(
+                    productId,
+                    k -> new ArrayList<>()
+            ).add(variant);
+        }
+
+        // Gán variants vào sản phẩm
+        for (Product product : products) {
+            product.setVariants(
+                    variantMap.getOrDefault(
+                            product.getId(),
+                            new ArrayList<>()
+                    )
+            );
+        }
+
+        // Mapping DTO
+        List<ProductResponse> content = products.stream()
                 .map(productMapper::toResponse)
                 .toList();
+
+        return PageResponse.<ProductResponse>builder()
+                .content(content)
+                .pageNumber(productPage.getNumber())
+                .pageSize(productPage.getSize())
+                .totalElements(productPage.getTotalElements())
+                .totalPages(productPage.getTotalPages())
+                .last(productPage.isLast())
+                .build();
     }
 
     // Lấy theo ID
+    // Lấy theo ID
     @Transactional(readOnly = true)
     public ProductResponse getById(Long id) {
-        return productMapper.toResponse(findProduct(id));
+        Product product = productRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy sản phẩm với ID: " + id
+                ));
+
+        return productMapper.toResponse(product);
     }
 
     // Thêm nhiều sản phẩm
