@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 @Data
 public class ProductVariantRequest {
@@ -12,7 +13,7 @@ public class ProductVariantRequest {
     private String sku;
     private String name;
 
-    private JsonNode attributes;
+    private Map<String, Object> attributes;
 
     private BigDecimal price;
     private BigDecimal compareAtPrice;

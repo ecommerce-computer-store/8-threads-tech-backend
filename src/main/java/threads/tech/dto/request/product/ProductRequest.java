@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import lombok.Data;
 
 import java.util.List;
+import java.util.Map;
 
 @Data
 public class ProductRequest {
@@ -17,7 +18,7 @@ public class ProductRequest {
     private String shortDescription;
     private String description;
 
-    private JsonNode specifications;
+    private Map<String, Object> specifications;
 
     private String status;
 

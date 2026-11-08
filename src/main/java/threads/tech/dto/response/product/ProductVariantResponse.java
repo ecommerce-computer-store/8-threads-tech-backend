@@ -5,6 +5,7 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 @Data
 @Builder
@@ -17,7 +18,7 @@ public class ProductVariantResponse {
     private String sku;
     private String name;
 
-    private JsonNode attributes;
+    private Map<String, Object> attributes;
 
     private BigDecimal price;
     private BigDecimal compareAtPrice;

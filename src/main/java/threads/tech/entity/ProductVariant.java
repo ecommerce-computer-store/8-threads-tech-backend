@@ -8,6 +8,7 @@ import org.hibernate.type.SqlTypes;
 import threads.tech.common.persistence.AuditableEntity;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 @Entity
 @Table(name = "product_variants")
@@ -30,7 +31,7 @@ public class ProductVariant extends AuditableEntity {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "JSON")
-    private JsonNode attributes;
+    private Map<String, Object> attributes;
 
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal price;
