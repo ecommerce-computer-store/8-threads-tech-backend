@@ -33,6 +33,7 @@ public class ProductResponse {
     private String status;
 
     private List<ProductVariantResponse> variants;
+    private List<ProductImageResponse> images;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
