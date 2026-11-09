@@ -1,6 +1,9 @@
 package threads.tech.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import threads.tech.dto.response.product.VariantRow;
 import threads.tech.entity.ProductVariant;
 
 import java.util.List;
@@ -13,4 +16,13 @@ public interface ProductVariantRepository
     boolean existsBySkuAndIdNot(String sku, Long id);
 
     List<ProductVariant> findByProductIdIn(List<Long> productIds);
+
+    @Query("""
+    select new threads.tech.dto.response.product.VariantRow(
+        v.product.id, v.id, v.price, v.compareAtPrice, v.stockQuantity, v.attributes)
+    from ProductVariant v
+    where v.product.id in :ids and v.status = 'ACTIVE'
+    order by v.price asc, v.id asc
+    """)
+    List<VariantRow> findVariantRows(@Param("ids") List<Long> ids);
 }

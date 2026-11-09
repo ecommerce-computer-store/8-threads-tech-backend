@@ -8,8 +8,10 @@ import threads.tech.common.api.ApiResponse;
 import threads.tech.common.api.PageResponse;
 import threads.tech.common.constant.PagingConstants;
 import threads.tech.dto.request.product.ProductRequest;
+import threads.tech.dto.response.product.ProductCardResponse;
 import threads.tech.dto.response.product.ProductResponse;
-import threads.tech.service.ProductService;
+import threads.tech.service.product.ProductQueryService;
+import threads.tech.service.product.ProductService;
 
 import java.util.List;
 
@@ -19,10 +21,11 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final ProductQueryService productQueryService;
 
     // GET: Lấy danh sách sản phẩm
     @GetMapping
-    public ResponseEntity<ApiResponse<PageResponse<ProductResponse>>> getAll(
+    public ResponseEntity<ApiResponse<PageResponse<ProductCardResponse>>> getAll(
             @RequestParam(defaultValue = PagingConstants.DEFAULT_PAGE_NUMBER)
             int page,
 
@@ -37,7 +40,7 @@ public class ProductController {
     ) {
         return ResponseEntity.ok(
                 ApiResponse.success(
-                        productService.getAll(page, size, sortBy, sortDirection)
+                        productQueryService.getAll(page, size, sortBy, sortDirection)   // ĐỔI
                 )
         );
     }
