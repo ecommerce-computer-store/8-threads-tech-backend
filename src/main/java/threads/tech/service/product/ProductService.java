@@ -1,13 +1,9 @@
-package threads.tech.service;
+package threads.tech.service.product;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import threads.tech.common.api.PageResponse;
 import threads.tech.dto.request.product.ProductRequest;
 import threads.tech.dto.request.product.ProductVariantRequest;
 import threads.tech.dto.response.product.ProductResponse;
@@ -29,79 +25,11 @@ public class ProductService {
     private final ProductVariantRepository productVariantRepository;
     private final CategoryRepository categoryRepository;
     private final BrandRepository brandRepository;
+    private final ProductImageRepository productImageRepository;
 
     private final ProductMapper productMapper;
     private final ProductVariantMapper productVariantMapper;
 
-    // Lấy danh sách
-    @Transactional(readOnly = true)
-    public PageResponse<ProductResponse> getAll(
-            int page,
-            int size,
-            String sortBy,
-            String sortDirection
-    ) {
-
-        // Tạo Pageable
-        Sort sort = sortDirection.equalsIgnoreCase("desc")
-                ? Sort.by(sortBy).descending()
-                : Sort.by(sortBy).ascending();
-
-        Pageable pageable = PageRequest.of(page, size, sort);
-
-        // Lấy sản phẩm theo trang
-        Page<Product> productPage = productRepository.findAll(pageable);
-
-        List<Product> products = productPage.getContent();
-
-        // Lấy ID sản phẩm
-        List<Long> productIds = products.stream()
-                .map(Product::getId)
-                .toList();
-
-        // Lấy variants của tất cả sản phẩm trong trang
-        List<ProductVariant> variants = productIds.isEmpty()
-                ? new ArrayList<>()
-                : productVariantRepository.findByProductIdIn(productIds);
-
-        // Gom variants theo productId
-        Map<Long, List<ProductVariant>> variantMap = new HashMap<>();
-
-        for (ProductVariant variant : variants) {
-            Long productId = variant.getProduct().getId();
-
-            variantMap.computeIfAbsent(
-                    productId,
-                    k -> new ArrayList<>()
-            ).add(variant);
-        }
-
-        // Gán variants vào sản phẩm
-        for (Product product : products) {
-            product.setVariants(
-                    variantMap.getOrDefault(
-                            product.getId(),
-                            new ArrayList<>()
-                    )
-            );
-        }
-
-        // Mapping DTO
-        List<ProductResponse> content = products.stream()
-                .map(productMapper::toResponse)
-                .toList();
-
-        return PageResponse.<ProductResponse>builder()
-                .content(content)
-                .pageNumber(productPage.getNumber())
-                .pageSize(productPage.getSize())
-                .totalElements(productPage.getTotalElements())
-                .totalPages(productPage.getTotalPages())
-                .last(productPage.isLast())
-                .build();
-    }
-
-    // Lấy theo ID
     // Lấy theo ID
     @Transactional(readOnly = true)
     public ProductResponse getById(Long id) {
@@ -115,6 +43,7 @@ public class ProductService {
     }
 
     // Thêm nhiều sản phẩm
+    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
     public List<ProductResponse> createMany(List<ProductRequest> requests) {
         return requests.stream()
                 .map(this::create)
@@ -122,6 +51,7 @@ public class ProductService {
     }
 
     // Thêm sản phẩm và các phiên bản
+    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
     public ProductResponse create(ProductRequest request) {
 
         if (productRepository.existsBySlug(request.getSlug())) {
@@ -177,6 +107,7 @@ public class ProductService {
     }
 
     // Cập nhật sản phẩm và các phiên bản
+    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
     public ProductResponse update(Long id, ProductRequest request) {
 
         Product product = findProduct(id);
@@ -272,6 +203,7 @@ public class ProductService {
     }
 
     // Xóa sản phẩm
+    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
     public void delete(Long id) {
         Product product = findProduct(id);
         productRepository.delete(product);
