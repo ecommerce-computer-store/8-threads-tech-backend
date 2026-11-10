@@ -42,4 +42,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Slice<ProductCardRow> findCardRows(Pageable pageable);
 
     long countByStatus(String status);
+
+    @EntityGraph(attributePaths = {"category", "brand"})
+    Optional<Product> findBySlugAndStatus(String slug, String status);
 }

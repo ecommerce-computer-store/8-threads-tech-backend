@@ -9,7 +9,9 @@ import threads.tech.common.api.PageResponse;
 import threads.tech.common.constant.PagingConstants;
 import threads.tech.dto.request.product.ProductRequest;
 import threads.tech.dto.response.product.ProductCardResponse;
+import threads.tech.dto.response.product.ProductDetailResponse;
 import threads.tech.dto.response.product.ProductResponse;
+import threads.tech.service.product.ProductDetailService;
 import threads.tech.service.product.ProductQueryService;
 import threads.tech.service.product.ProductService;
 
@@ -22,6 +24,7 @@ public class ProductController {
 
     private final ProductService productService;
     private final ProductQueryService productQueryService;
+    private final ProductDetailService productDetailService;
 
     // GET: Lấy danh sách sản phẩm
     @GetMapping
@@ -40,12 +43,33 @@ public class ProductController {
     ) {
         return ResponseEntity.ok(
                 ApiResponse.success(
-                        productQueryService.getAll(page, size, sortBy, sortDirection)   // ĐỔI
+                        productQueryService.getAll(page, size, sortBy, sortDirection)
                 )
         );
     }
 
-    // GET: Lấy sản phẩm theo ID
+    // MỚI - GET: Trang chi tiết cho khách (theo slug), gồm cả đánh giá trang đầu
+    @GetMapping("/slug/{slug}")
+    public ResponseEntity<ApiResponse<ProductDetailResponse>> getDetail(
+            @PathVariable String slug) {
+
+        return ResponseEntity.ok(
+                ApiResponse.success(productDetailService.getBySlug(slug))
+        );
+    }
+
+    // MỚI - GET: "Xem thêm" đánh giá (page 1, 2, ...)
+    @GetMapping("/{id}/reviews")
+    public ResponseEntity<ApiResponse<ProductDetailResponse.ReviewBlock>> getReviews(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "1") int page) {
+
+        return ResponseEntity.ok(
+                ApiResponse.success(productDetailService.getReviews(id, page))
+        );
+    }
+
+    // GET: Lấy sản phẩm theo ID (giữ cho admin)
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<ProductResponse>> getById(
             @PathVariable Long id) {
