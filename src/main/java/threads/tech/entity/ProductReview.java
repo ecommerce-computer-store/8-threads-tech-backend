@@ -2,7 +2,11 @@ package threads.tech.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import threads.tech.common.persistence.AuditableEntity;
+
+import java.util.List;
 
 @Entity
 @Table(name = "product_reviews")
@@ -31,6 +35,11 @@ public class ProductReview extends AuditableEntity {
     @Column(columnDefinition = "TEXT")
     private String comment;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "JSON")
+    private List<String> tags;
+
     @Column(nullable = false, length = 20)
-    private String status;
+    @Builder.Default
+    private String status = "VISIBLE";
 }

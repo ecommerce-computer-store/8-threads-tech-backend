@@ -43,7 +43,7 @@ public class ProductService {
     }
 
     // Thêm nhiều sản phẩm
-    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
+    @CacheEvict(value = {"productCards", "productCount", "productDetail", "productReviews"}, allEntries = true)
     public List<ProductResponse> createMany(List<ProductRequest> requests) {
         return requests.stream()
                 .map(this::create)
@@ -51,7 +51,7 @@ public class ProductService {
     }
 
     // Thêm sản phẩm và các phiên bản
-    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
+    @CacheEvict(value = {"productCards", "productCount", "productDetail", "productReviews"}, allEntries = true)
     public ProductResponse create(ProductRequest request) {
 
         if (productRepository.existsBySlug(request.getSlug())) {
@@ -107,7 +107,7 @@ public class ProductService {
     }
 
     // Cập nhật sản phẩm và các phiên bản
-    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
+    @CacheEvict(value = {"productCards", "productCount", "productDetail", "productReviews"}, allEntries = true)
     public ProductResponse update(Long id, ProductRequest request) {
 
         Product product = findProduct(id);
@@ -203,7 +203,7 @@ public class ProductService {
     }
 
     // Xóa sản phẩm
-    @CacheEvict(value = {"productCards", "productCount"}, allEntries = true)
+    @CacheEvict(value = {"productCards", "productCount", "productDetail", "productReviews"}, allEntries = true)
     public void delete(Long id) {
         Product product = findProduct(id);
         productRepository.delete(product);

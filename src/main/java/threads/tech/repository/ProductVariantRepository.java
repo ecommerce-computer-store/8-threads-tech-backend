@@ -18,11 +18,11 @@ public interface ProductVariantRepository
     List<ProductVariant> findByProductIdIn(List<Long> productIds);
 
     @Query("""
-    select new threads.tech.dto.response.product.VariantRow(
-        v.product.id, v.id, v.price, v.compareAtPrice, v.stockQuantity, v.attributes)
-    from ProductVariant v
-    where v.product.id in :ids and v.status = 'ACTIVE'
-    order by v.price asc, v.id asc
-    """)
+        select new threads.tech.dto.response.product.VariantRow(
+            v.product.id, v.id, v.price, v.compareAtPrice, v.stockQuantity, v.attributes)
+        from ProductVariant v
+        where v.product.id in :ids and v.status = 'ACTIVE'
+        order by v.price asc, v.id asc
+        """)
     List<VariantRow> findVariantRows(@Param("ids") List<Long> ids);
 }
