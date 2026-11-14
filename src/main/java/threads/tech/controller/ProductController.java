@@ -15,6 +15,7 @@ import threads.tech.service.product.ProductDetailService;
 import threads.tech.service.product.ProductQueryService;
 import threads.tech.service.product.ProductService;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -27,6 +28,7 @@ public class ProductController {
     private final ProductDetailService productDetailService;
 
     // GET: Lấy danh sách sản phẩm
+
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<ProductCardResponse>>> getAll(
             @RequestParam(defaultValue = PagingConstants.DEFAULT_PAGE_NUMBER)
@@ -39,11 +41,39 @@ public class ProductController {
             String sortBy,
 
             @RequestParam(defaultValue = PagingConstants.DEFAULT_SORT_DIRECTION)
-            String sortDirection
+            String sortDirection,
+
+            @RequestParam(required = false)
+            String search,
+
+            @RequestParam(required = false)
+            Long categoryId,
+
+            @RequestParam(required = false)
+            BigDecimal minPrice,
+
+            @RequestParam(required = false)
+            BigDecimal maxPrice,
+
+            @RequestParam(required = false)
+            String layout,
+
+            @RequestParam(required = false)
+            String connectionType,
+
+            @RequestParam(required = false)
+            String switchType,
+
+            @RequestParam(required = false)
+            Boolean inStock
     ) {
         return ResponseEntity.ok(
                 ApiResponse.success(
-                        productQueryService.getAll(page, size, sortBy, sortDirection)
+                        productQueryService.getAll(
+                                page, size, sortBy, sortDirection,
+                                search, categoryId, minPrice, maxPrice,
+                                layout, connectionType, switchType, inStock
+                        )
                 )
         );
     }
