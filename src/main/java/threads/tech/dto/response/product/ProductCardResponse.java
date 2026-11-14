@@ -18,6 +18,11 @@ public class ProductCardResponse {
     private String subtitle;              // "Bạc ánh trăng · Linear Red Switch"
     private List<String> highlights;      // ["75%", "Nhôm CNC", "3 chế độ"]
     private BigDecimal price;
+
+    private String layout;
+    private String connectionType;
+    private String switchType;
+
     private BigDecimal compareAtPrice;
     private Boolean inStock;
     private String primaryImageUrl;
