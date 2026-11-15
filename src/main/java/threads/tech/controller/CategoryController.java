@@ -44,6 +44,18 @@ public class CategoryController {
         );
     }
 
+    // GET: Lấy danh sách danh mục cha
+    @GetMapping("/parents")
+    public ResponseEntity<ApiResponse<List<CategoryResponse>>> getParentCategories() {
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Lấy danh sách danh mục cha thành công",
+                        categoryService.getParentCategories()
+                )
+        );
+    }
+
     // POST: Thêm mới
     @PostMapping
     public ResponseEntity<ApiResponse<CategoryResponse>> create(

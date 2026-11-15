@@ -83,6 +83,16 @@ public class CategoryService {
         );
     }
 
+    // Lấy danh sách danh mục cha
+    @Transactional(readOnly = true)
+    public List<CategoryResponse> getParentCategories() {
+        return categoryRepository
+                .findByParentIsNullAndStatus("ACTIVE")
+                .stream()
+                .map(categoryMapper::toResponse)
+                .toList();
+    }
+
     // Xóa
     public void delete(Long id) {
         Category category = findCategory(id);

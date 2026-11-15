@@ -60,7 +60,11 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
                      like lower(concat('%', :search, '%'))
               )
 
-              and (:categoryId is null or c.id = :categoryId)
+              and (
+                   :categoryId is null
+                   or c.id = :categoryId
+                   or c.parent.id = :categoryId
+              )
 
               and (
                   :layout is null
@@ -222,14 +226,18 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             where p.status = 'ACTIVE'
 
               and (
+                  :categoryId is null
+                  or c.id = :categoryId
+                  or c.parent.id = :categoryId
+              )
+
+              and (
                   :search is null
                   or lower(p.name) like lower(concat('%', :search, '%'))
                   or lower(p.slug) like lower(concat('%', :search, '%'))
                   or lower(coalesce(p.shortDescription, ''))
                      like lower(concat('%', :search, '%'))
               )
-
-              and (:categoryId is null or c.id = :categoryId)
 
               and (
                   :layout is null
