@@ -1,8 +1,12 @@
+
 package threads.tech.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
 import threads.tech.common.persistence.AuditableEntity;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "categories")
@@ -13,9 +17,15 @@ import threads.tech.common.persistence.AuditableEntity;
 @Builder
 public class Category extends AuditableEntity {
 
+    // Danh mục cha
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")
     private Category parent;
+
+    // Danh mục con
+    @OneToMany(mappedBy = "parent")
+    @Builder.Default
+    private List<Category> children = new ArrayList<>();
 
     @Column(nullable = false, length = 120)
     private String name;
