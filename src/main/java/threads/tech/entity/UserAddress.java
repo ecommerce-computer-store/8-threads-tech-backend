@@ -20,6 +20,9 @@ public class UserAddress extends AuditableEntity {
     @Column(name = "receiver_name", nullable = false, length = 150)
     private String receiverName;
 
+    @Column(name = "address_type", length = 50)
+    private String addressType; // Ví dụ: NHÀ RIÊNG, VĂN PHÒNG,...
+
     @Column(name = "receiver_phone", nullable = false, length = 20)
     private String receiverPhone;
 

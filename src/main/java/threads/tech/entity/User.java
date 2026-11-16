@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import threads.tech.common.persistence.AuditableEntity;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -34,6 +35,16 @@ public class User extends AuditableEntity {
 
     @Column(name = "email_verified_at")
     private LocalDateTime emailVerifiedAt;
+
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
+
+    @Column(length = 20)
+    private String gender; // MALE, FEMALE, OTHER, PREFER_NOT_TO_SAY
+
+    @Column(name = "receive_newsletter", nullable = false)
+    @Builder.Default
+    private Boolean receiveNewsletter = false;
 
     @Column(name = "locked_reason", length = 500)
     private String lockedReason;
