@@ -1,0 +1,41 @@
+package threads.tech.dto.response;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class UserProfileResponse {
+    // Các trường cũ đang dùng ở AuthService
+    private Long id;
+    private String fullName;
+    private String email;
+    private String phone;
+    private String status;
+    private LocalDateTime createdAt;
+
+    // Các trường bổ sung cho trang Hồ sơ cá nhân
+    private LocalDate dateOfBirth;
+    private String gender;
+    private Boolean receiveNewsletter;
+    private DefaultAddressSummary defaultAddress;
+    private Object latestOrder;
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class DefaultAddressSummary {
+        private Long id;
+        private String receiverName;
+        private String receiverPhone;
+        private String fullAddress;
+    }
+}
