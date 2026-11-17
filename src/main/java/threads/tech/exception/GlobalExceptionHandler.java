@@ -75,6 +75,20 @@ public class GlobalExceptionHandler {
                 .body(response);
     }
 
+    // Xử lý lỗi đối số không hợp lệ
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiResponse<Void>> handleIllegalArgumentException(
+            IllegalArgumentException ex) {
+
+        log.warn("Lỗi đối số không hợp lệ: {}", ex.getMessage());
+
+        ApiResponse<Void> response = ApiResponse.error(ex.getMessage());
+
+        return ResponseEntity
+                .status(org.springframework.http.HttpStatus.BAD_REQUEST)
+                .body(response);
+    }
+
     // Xử lý lỗi hệ thống
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGlobalException(

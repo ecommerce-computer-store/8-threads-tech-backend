@@ -16,6 +16,9 @@ public interface UserAddressRepository extends JpaRepository<UserAddress, Long> 
     // Lấy danh sách địa chỉ (đưa địa chỉ mặc định lên đầu, sau đó sắp xếp theo ngày tạo)
     List<UserAddress> findAllByUser_IdOrderByIsDefaultDescCreatedAtAsc(Long userId);
 
+    // Lấy danh sách địa chỉ còn lại khi xóa một địa chỉ
+    List<UserAddress> findAllByUser_IdAndIdNotOrderByCreatedAtAsc(Long userId, Long excludeId);
+
     // Tìm địa chỉ thuộc User (dùng khi Sửa hoặc Xóa)
     Optional<UserAddress> findByIdAndUser_Id(Long id, Long userId);
 
@@ -23,7 +26,7 @@ public interface UserAddressRepository extends JpaRepository<UserAddress, Long> 
     Optional<UserAddress> findByUser_IdAndIsDefaultTrue(Long userId);
 
     // Bỏ trạng thái mặc định của tất cả địa chỉ thuộc User (trước khi set địa chỉ mới làm mặc định)
-    @Modifying
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE UserAddress a SET a.isDefault = false WHERE a.user.id = :userId")
     void clearDefaultAddress(@Param("userId") Long userId);
 

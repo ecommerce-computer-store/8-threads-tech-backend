@@ -12,10 +12,12 @@ import lombok.NoArgsConstructor;
 public class UserAddressResponse {
     private Long id;
     private String receiverName;
+    private String addressType;
     private String receiverPhone;
     private String province;
     private String district;
     private String ward;
     private String addressLine;
+    private String fullAddress;
     private Boolean isDefault;
 }
