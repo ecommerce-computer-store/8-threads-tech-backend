@@ -1,4 +1,5 @@
-package threads.tech.service;
+
+package threads.tech.service.auth;
 
 import lombok.RequiredArgsConstructor;
 
@@ -23,14 +24,17 @@ import threads.tech.dto.request.auth.LoginRequest;
 import threads.tech.dto.request.auth.VerifyOtpRequest;
 import threads.tech.dto.response.auth.AuthResponse;
 import threads.tech.dto.response.UserProfileResponse;
+import threads.tech.dto.request.auth.GoogleLoginRequest;
 
 import threads.tech.security.JwtService;
 
 import threads.tech.exception.*;
+import threads.tech.service.EmailService;
 
 import java.time.LocalDateTime;
 import java.security.SecureRandom;
 import java.util.HashSet;
+import java.util.Base64;
 
 @Service
 @RequiredArgsConstructor
@@ -46,6 +50,7 @@ public class AuthService {
 
     private final JwtService jwtService;
     private final EmailService emailService;
+    private final GoogleTokenVerifierService googleTokenVerifierService;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -123,7 +128,7 @@ public class AuthService {
         userRepository.save(user);
     }
 
-    // UC02: Đăng nhập
+    // UC02: Đăng nhập bằng Email và Password
     @Transactional
     public AuthResponse login(LoginRequest request) {
 
@@ -169,6 +174,118 @@ public class AuthService {
 
         user.setLastLoginAt(LocalDateTime.now());
 
+        return AuthResponse.builder()
+                .accessToken(token)
+                .tokenType("Bearer")
+                .expiresAt(jwtService.extractExpiration(token))
+                .user(toResponse(user))
+                .build();
+    }
+
+    // UC03: Đăng nhập bằng Google
+    // Nếu chưa có tài khoản thì tự động đăng ký
+    @Transactional
+    public AuthResponse googleLogin(GoogleLoginRequest request) {
+
+        // 1. Xác minh Google ID Token
+        GoogleTokenVerifierService.GoogleUserInfo googleUser;
+
+        try {
+            googleUser = googleTokenVerifierService.verifyToken(
+                    request.getIdToken()
+            );
+        } catch (IllegalArgumentException e) {
+            throw new InvalidRequestException(
+                    "Google ID Token không hợp lệ"
+            );
+        }
+
+        // 2. Lấy email đã được Google xác minh
+        String email = googleUser.email()
+                .trim()
+                .toLowerCase();
+
+        // 3. Tìm tài khoản trong database
+        User user = userRepository
+                .findByEmailIgnoreCase(email)
+                .orElse(null);
+
+        // 4. Nếu chưa tồn tại thì tự động tạo tài khoản
+        if (user == null) {
+
+            // Tìm quyền CUSTOMER
+            Role role = roleRepository.findByCode("CUSTOMER")
+                    .orElseThrow(() ->
+                            new ResourceNotFoundException(
+                                    "Không tìm thấy quyền CUSTOMER"
+                            )
+                    );
+
+            // Lấy tên từ Google
+            String fullName = googleUser.name();
+
+            if (fullName == null || fullName.isBlank()) {
+                fullName = email.substring(0, email.indexOf("@"));
+            }
+
+            // Tạo mật khẩu ngẫu nhiên
+            // Người dùng không cần biết mật khẩu này
+            byte[] randomBytes = new byte[32];
+            random.nextBytes(randomBytes);
+
+            String randomPassword = Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(randomBytes);
+
+            // Khởi tạo tài khoản
+            user = new User();
+
+            user.setFullName(fullName);
+            user.setEmail(email);
+
+            user.setPasswordHash(
+                    passwordEncoder.encode(randomPassword)
+            );
+
+            // Google đã xác minh email
+            user.setStatus("ACTIVE");
+            user.setEmailVerifiedAt(LocalDateTime.now());
+
+            // Gán quyền CUSTOMER
+            user.setRoles(new HashSet<>());
+            user.getRoles().add(role);
+
+            // Lưu tài khoản mới
+            user = userRepository.save(user);
+        }
+
+        // 5. Kiểm tra trạng thái tài khoản
+        // Tài khoản BLOCKED hoặc INACTIVE không được đăng nhập
+        if (!"ACTIVE".equals(user.getStatus())) {
+            throw new InvalidRequestException(
+                    "Tài khoản không hoạt động hoặc chưa được xác thực"
+            );
+        }
+
+        // 6. Tạo JWT bằng JwtService hiện tại
+        String token = jwtService.generateToken(user);
+
+        // 7. Tạo session
+        UserSession session = new UserSession();
+
+        session.setUser(user);
+        session.setTokenJti(jwtService.extractJti(token));
+        session.setExpiresAt(
+                jwtService.extractExpiration(token)
+        );
+
+        // 8. Lưu session vào database
+        sessionRepository.save(session);
+
+        // 9. Cập nhật thời gian đăng nhập
+        user.setLastLoginAt(LocalDateTime.now());
+
+        // 10. Trả response giống đăng nhập thông thường
         return AuthResponse.builder()
                 .accessToken(token)
                 .tokenType("Bearer")

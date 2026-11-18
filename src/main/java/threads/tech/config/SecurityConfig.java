@@ -1,3 +1,4 @@
+
 package threads.tech.config;
 
 import lombok.RequiredArgsConstructor;
@@ -22,7 +23,7 @@ import threads.tech.security.JwtAuthenticationFilter;
 @Configuration
 @EnableMethodSecurity
 @RequiredArgsConstructor
-public class    SecurityConfig {
+public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
@@ -32,6 +33,9 @@ public class    SecurityConfig {
 
         http
                 .csrf(csrf -> csrf.disable())
+
+                // Bật CORS
+                .cors(cors -> {})
 
                 .formLogin(form -> form.disable())
 
@@ -50,9 +54,11 @@ public class    SecurityConfig {
                                 "/api/auth/register",
                                 "/api/auth/verify-email",
                                 "/api/auth/login",
+                                "/api/auth/google",
                                 "/api/auth/forgot-password",
                                 "/api/auth/reset-password"
                         ).permitAll()
+
                         .requestMatchers("/api/chat").permitAll()
                         .requestMatchers("/api/chat/stream").permitAll()
 
