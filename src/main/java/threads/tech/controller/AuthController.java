@@ -9,12 +9,13 @@ import org.springframework.web.bind.annotation.*;
 
 
 import threads.tech.common.api.ApiResponse;
+import threads.tech.dto.request.auth.GoogleLoginRequest;
 import threads.tech.dto.request.auth.RegisterRequest;
 import threads.tech.dto.request.auth.LoginRequest;
 import threads.tech.dto.request.auth.VerifyOtpRequest;
 import threads.tech.dto.response.auth.AuthResponse;
 
-import threads.tech.service.AuthService;
+import threads.tech.service.auth.AuthService;
 import java.util.Map;
 
 @RestController
@@ -67,6 +68,22 @@ public class AuthController {
         return ResponseEntity.ok(
                 ApiResponse.success(
                         "Đăng nhập thành công",
+                        result
+                )
+        );
+    }
+
+    // UC03: Đăng nhập bằng Google
+    @PostMapping("/google")
+    public ResponseEntity<?> googleLogin(
+            @Valid @RequestBody GoogleLoginRequest request
+    ) {
+
+        AuthResponse result = authService.googleLogin(request);
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Đăng nhập bằng Google thành công",
                         result
                 )
         );
