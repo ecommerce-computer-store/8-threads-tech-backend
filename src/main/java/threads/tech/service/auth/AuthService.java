@@ -35,6 +35,7 @@ import java.time.LocalDateTime;
 import java.security.SecureRandom;
 import java.util.HashSet;
 import java.util.Base64;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -62,7 +63,20 @@ public class AuthService {
                 .trim()
                 .toLowerCase();
 
-        if (userRepository.existsByEmailIgnoreCase(email)) {
+        Optional<User> existingUserOpt = userRepository.findByEmailIgnoreCase(email);
+        if (existingUserOpt.isPresent()) {
+            User existingUser = existingUserOpt.get();
+            // Nếu tài khoản đang ở trạng thái PENDING (chưa xác thực OTP), cập nhật thông tin và gửi lại OTP
+            if ("PENDING".equals(existingUser.getStatus())) {
+                existingUser.setFullName(request.getFullName());
+                existingUser.setPasswordHash(
+                        passwordEncoder.encode(request.getPassword())
+                );
+                userRepository.save(existingUser);
+                sendOtp(existingUser);
+                return;
+            }
+
             throw new BusinessException(
                     ErrorCode.EMAIL_ALREADY_EXISTS
             );
@@ -144,9 +158,16 @@ public class AuthService {
                         )
                 );
 
+        if ("PENDING".equals(user.getStatus())) {
+            throw new BusinessException(
+                    ErrorCode.ACCOUNT_NOT_ACTIVATED
+            );
+        }
+
         if (!"ACTIVE".equals(user.getStatus())) {
             throw new BusinessException(
-                    ErrorCode.EMAIL_ALREADY_EXISTS
+                    ErrorCode.INVALID_CREDENTIALS,
+                    "Tài khoản của bạn đã bị khóa hoặc không hoạt động"
             );
         }
 
@@ -292,6 +313,55 @@ public class AuthService {
                 .expiresAt(jwtService.extractExpiration(token))
                 .user(toResponse(user))
                 .build();
+    }
+
+    // Gửi lại mã OTP
+    @Transactional
+    public void resendOtp(String email) {
+        String cleanEmail = email.trim().toLowerCase();
+        User user = userRepository
+                .findByEmailIgnoreCase(cleanEmail)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Không tìm thấy tài khoản với email này"
+                        )
+                );
+
+        if (!"PENDING".equals(user.getStatus())) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Tài khoản đã được kích hoạt"
+            );
+        }
+
+        sendOtp(user);
+    }
+
+    // Đăng xuất và thu hồi session
+    @Transactional
+    public void logout(String authHeader) {
+        if (authHeader == null || authHeader.isBlank()) {
+            return;
+        }
+
+        String token = authHeader.startsWith("Bearer ")
+                ? authHeader.substring(7)
+                : authHeader;
+
+        try {
+            String jti = jwtService.extractJti(token);
+            String email = jwtService.extractEmail(token);
+
+            if (jti != null && email != null) {
+                userRepository.findByEmailIgnoreCase(email).ifPresent(user -> {
+                    sessionRepository.findByTokenJtiAndUser_Id(jti, user.getId()).ifPresent(session -> {
+                        session.setRevokedAt(LocalDateTime.now());
+                        sessionRepository.save(session);
+                    });
+                });
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     // Tạo và gửi OTP

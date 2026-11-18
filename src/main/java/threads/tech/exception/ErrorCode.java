@@ -16,6 +16,7 @@ public enum ErrorCode {
     // Người dùng / Xác thực
     USER_NOT_FOUND("ERR_USER_404", "Không tìm thấy người dùng", HttpStatus.NOT_FOUND),
     EMAIL_ALREADY_EXISTS("ERR_USER_CONFLICT_409", "Email đã được sử dụng", HttpStatus.CONFLICT),
+    ACCOUNT_NOT_ACTIVATED("ERR_AUTH_403", "Tài khoản chưa được kích hoạt. Vui lòng xác thực mã OTP qua email.", HttpStatus.FORBIDDEN),
     INVALID_CREDENTIALS("ERR_AUTH_401", "Thông tin xác thực không chính xác", HttpStatus.UNAUTHORIZED);
 
     private final String code;

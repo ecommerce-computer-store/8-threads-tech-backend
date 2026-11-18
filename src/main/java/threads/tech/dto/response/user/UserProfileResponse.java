@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import threads.tech.dto.response.user.UserOrderResponse;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -26,7 +27,7 @@ public class UserProfileResponse {
     private String gender;
     private Boolean receiveNewsletter;
     private DefaultAddressSummary defaultAddress;
-    private Object latestOrder;
+    private UserOrderResponse latestOrder;
 
     @Data
     @Builder
@@ -36,6 +37,7 @@ public class UserProfileResponse {
         private Long id;
         private String receiverName;
         private String receiverPhone;
+        private String addressType;
         private String fullAddress;
     }
 }

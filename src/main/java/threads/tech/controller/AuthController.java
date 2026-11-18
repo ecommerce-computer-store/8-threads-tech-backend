@@ -16,6 +16,7 @@ import threads.tech.dto.request.auth.VerifyOtpRequest;
 import threads.tech.dto.response.auth.AuthResponse;
 
 import threads.tech.service.auth.AuthService;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -84,6 +85,43 @@ public class AuthController {
                 ApiResponse.success(
                         "Đăng nhập bằng Google thành công",
                         result
+                )
+        );
+    }
+
+    // Gửi lại mã OTP
+    @PostMapping("/resend-otp")
+    public ResponseEntity<?> resendOtp(
+            @RequestBody Map<String, String> request
+    ) {
+        String email = request.get("email");
+        if (email == null || email.isBlank()) {
+            return ResponseEntity.badRequest().body(
+                    ApiResponse.error("Vui lòng cung cấp email")
+            );
+        }
+
+        authService.resendOtp(email);
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Mã OTP mới đã được gửi vào email của bạn",
+                        null
+                )
+        );
+    }
+
+    // Đăng xuất
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(
+            @RequestHeader(value = "Authorization", required = false) String authHeader
+    ) {
+        authService.logout(authHeader);
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Đăng xuất thành công",
+                        null
                 )
         );
     }

@@ -55,6 +55,8 @@ public class SecurityConfig {
                                 "/api/auth/verify-email",
                                 "/api/auth/login",
                                 "/api/auth/google",
+                                "/api/auth/resend-otp",
+                                "/api/auth/logout",
                                 "/api/auth/forgot-password",
                                 "/api/auth/reset-password"
                         ).permitAll()
