@@ -1,11 +1,14 @@
+
 package threads.tech.security;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -19,6 +22,7 @@ import threads.tech.repository.UserSessionRepository;
 import java.io.IOException;
 import java.time.LocalDateTime;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -34,53 +38,83 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
+        String token = null;
+
+        // 1. Lấy JWT từ Authorization Header
         String header = request.getHeader("Authorization");
 
-        if (header == null || !header.startsWith("Bearer ")) {
+        if (header != null && header.startsWith("Bearer ")) {
+            token = header.substring(7);
+        }
+
+        // 2. Nếu không có Header thì lấy JWT từ Cookie
+        if (token == null && request.getCookies() != null) {
+            for (Cookie cookie : request.getCookies()) {
+                if ("access_token".equals(cookie.getName())) {
+                    token = cookie.getValue();
+                    break;
+                }
+            }
+        }
+
+        // 3. Không có token
+        if (token == null || token.isBlank()) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String token = header.substring(7);
-
         try {
-
             String email = jwtService.extractEmail(token);
             String jti = jwtService.extractJti(token);
 
-            if (email != null &&
-                    SecurityContextHolder.getContext().getAuthentication() == null) {
+            if (email == null || jti == null) {
+                log.warn("JWT thiếu email hoặc JTI");
+                SecurityContextHolder.clearContext();
+                filterChain.doFilter(request, response);
+                return;
+            }
 
-                boolean validSession = sessionRepository
-                        .existsByTokenJtiAndRevokedAtIsNullAndExpiresAtAfter(
-                                jti,
-                                LocalDateTime.now()
-                        );
-
-                if (validSession &&
-                        jwtService.isTokenValid(token, email)) {
-
-                    UserDetails userDetails =
-                            userDetailsService.loadUserByUsername(email);
-
-                    UsernamePasswordAuthenticationToken authentication =
-                            new UsernamePasswordAuthenticationToken(
-                                    userDetails,
-                                    null,
-                                    userDetails.getAuthorities()
-                            );
-
-                    authentication.setDetails(
-                            new WebAuthenticationDetailsSource()
-                                    .buildDetails(request)
+            // 4. Kiểm tra session còn hiệu lực
+            boolean validSession = sessionRepository
+                    .existsByTokenJtiAndRevokedAtIsNullAndExpiresAtAfter(
+                            jti,
+                            LocalDateTime.now()
                     );
 
-                    SecurityContextHolder.getContext()
-                            .setAuthentication(authentication);
-                }
+            // 5. Kiểm tra JWT
+            if (!validSession || !jwtService.isTokenValid(token, email)) {
+                log.warn("JWT không hợp lệ hoặc session đã hết hạn: {}", email);
+                SecurityContextHolder.clearContext();
+                filterChain.doFilter(request, response);
+                return;
+            }
+
+            // 6. Tạo Authentication
+            if (SecurityContextHolder.getContext().getAuthentication() == null) {
+
+                UserDetails userDetails =
+                        userDetailsService.loadUserByUsername(email);
+
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(
+                                userDetails,
+                                null,
+                                userDetails.getAuthorities()
+                        );
+
+                authentication.setDetails(
+                        new WebAuthenticationDetailsSource()
+                                .buildDetails(request)
+                );
+
+                SecurityContextHolder.getContext()
+                        .setAuthentication(authentication);
+
+                log.debug("JWT authentication thành công: {}", email);
             }
 
         } catch (Exception e) {
+            log.warn("Lỗi xác thực JWT: {}", e.getMessage());
             SecurityContextHolder.clearContext();
         }
 

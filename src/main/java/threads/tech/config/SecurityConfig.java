@@ -71,6 +71,8 @@ public class SecurityConfig {
                         // Chức năng Admin
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
+                        .requestMatchers("/api/cart/**").authenticated()
+
                         // Các API còn lại phải đăng nhập
                         .anyRequest().authenticated()
                 )

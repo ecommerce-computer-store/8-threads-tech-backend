@@ -23,8 +23,9 @@ import threads.tech.dto.request.auth.RegisterRequest;
 import threads.tech.dto.request.auth.LoginRequest;
 import threads.tech.dto.request.auth.VerifyOtpRequest;
 import threads.tech.dto.response.auth.AuthResponse;
-import threads.tech.dto.response.UserProfileResponse;
 import threads.tech.dto.request.auth.GoogleLoginRequest;
+
+import threads.tech.mapper.UserMapper;
 
 import threads.tech.security.JwtService;
 
@@ -52,6 +53,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final EmailService emailService;
     private final GoogleTokenVerifierService googleTokenVerifierService;
+    private final UserMapper userMapper;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -89,14 +91,11 @@ public class AuthService {
                         )
                 );
 
-        User user = new User();
+        User user = userMapper.toEntity(request);
 
-        user.setFullName(request.getFullName());
-        user.setEmail(email);
         user.setPasswordHash(
                 passwordEncoder.encode(request.getPassword())
         );
-        user.setStatus("PENDING");
         user.setRoles(new HashSet<>());
         user.getRoles().add(role);
 
@@ -199,7 +198,7 @@ public class AuthService {
                 .accessToken(token)
                 .tokenType("Bearer")
                 .expiresAt(jwtService.extractExpiration(token))
-                .user(toResponse(user))
+                .user(userMapper.toBasicResponse(user))
                 .build();
     }
 
@@ -311,7 +310,7 @@ public class AuthService {
                 .accessToken(token)
                 .tokenType("Bearer")
                 .expiresAt(jwtService.extractExpiration(token))
-                .user(toResponse(user))
+                .user(userMapper.toBasicResponse(user))
                 .build();
     }
 
@@ -436,17 +435,5 @@ public class AuthService {
                     "OTP không chính xác"
             );
         }
-    }
-
-    private UserProfileResponse toResponse(User user) {
-
-        return UserProfileResponse.builder()
-                .id(user.getId())
-                .fullName(user.getFullName())
-                .email(user.getEmail())
-                .phone(user.getPhone())
-                .status(user.getStatus())
-                .createdAt(user.getCreatedAt())
-                .build();
     }
 }
