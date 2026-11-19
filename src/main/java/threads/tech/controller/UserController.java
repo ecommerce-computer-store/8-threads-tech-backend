@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import threads.tech.common.api.ApiResponse;
 import threads.tech.dto.request.user.UpdateProfileRequest;
 import threads.tech.dto.request.user.UserAddressRequest;
-import threads.tech.dto.response.UserAddressResponse;
+import threads.tech.dto.response.user.UserAddressResponse;
 import threads.tech.dto.response.UserProfileResponse;
 import threads.tech.dto.response.user.UserOrderResponse;
 import threads.tech.service.UserProfileService;

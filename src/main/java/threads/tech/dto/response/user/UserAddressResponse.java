@@ -1,4 +1,4 @@
-package threads.tech.dto.response;
+package threads.tech.dto.response.user;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
