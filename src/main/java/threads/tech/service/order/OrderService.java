@@ -1,9 +1,10 @@
-package threads.tech.service;
+package threads.tech.service.order;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +59,7 @@ public class OrderService {
     private final PaymentRepository paymentRepository;
     private final CacheManager cacheManager;
 
+    private final ApplicationEventPublisher eventPublisher;
     private final PaymentService paymentService;
 
     @Value("${payment.deadline-minutes:15}")
@@ -269,6 +271,10 @@ public class OrderService {
                         : "Khách hàng đặt hàng"
         );
 
+        if (!onlinePayment) {
+            eventPublisher.publishEvent(OrderEmailEvent.placed(savedOrder.getId()));
+        }
+
         // 10. Cờ "còn hàng" thay đổi thì xóa cache sau khi commit
         if (stockBoundaryChanged) {
             evictStockCachesAfterCommit();
@@ -303,8 +309,7 @@ public class OrderService {
         }
 
         // Khách được tự hủy khi shop chưa xác nhận: PENDING và PENDING_PAYMENT
-        if (!STATUS_PENDING.equals(order.getStatus())
-                && !STATUS_PENDING_PAYMENT.equals(order.getStatus())) {
+        if (!STATUS_PENDING.equals(order.getStatus())) {
             throw new BusinessException(ErrorCode.ORDER_NOT_CANCELLABLE,
                     "Đơn hàng đã được xác nhận hoặc đang xử lý nên không thể tự hủy. "
                             + "Vui lòng liên hệ 8Threads để được hỗ trợ.");
@@ -503,7 +508,7 @@ public class OrderService {
         String value = blankToNull(reason);
 
         if (value == null) {
-            return "Khách hàng hủy đơn";
+            throw new IllegalArgumentException("Vui lòng chọn lý do hủy đơn");
         }
 
         return value.length() > MAX_CANCEL_REASON_LENGTH
@@ -586,8 +591,7 @@ public class OrderService {
                 .status(order.getStatus())
                 .paymentMethod(order.getPaymentMethod())
                 .paymentStatus(order.getPaymentStatus())
-                .canCancel(STATUS_PENDING.equals(order.getStatus())
-                        || STATUS_PENDING_PAYMENT.equals(order.getStatus()))
+                .canCancel(STATUS_PENDING.equals(order.getStatus()))
                 .canPay(isPayable(order))
                 .paymentDeadline(order.getPaymentDeadline())
                 .customerName(order.getCustomerName())

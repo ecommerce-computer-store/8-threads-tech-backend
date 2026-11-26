@@ -2,7 +2,9 @@ package threads.tech.service.payment;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
+import threads.tech.service.order.OrderEmailEvent;
 import threads.tech.entity.Order;
 import threads.tech.entity.OrderStatusHistory;
 import threads.tech.entity.Payment;
@@ -33,6 +35,7 @@ class PaymentServiceIpnTest {
     private final VnpayGateway vnpay = mock(VnpayGateway.class);
     private final MomoGateway momo = mock(MomoGateway.class);
     private final UserRepository userRepository = mock(UserRepository.class);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
 
     private PaymentService service;
     private Order order;
@@ -47,7 +50,8 @@ class PaymentServiceIpnTest {
                 userRepository,
                 vnpay,
                 momo,
-                mock(PlatformTransactionManager.class)
+                mock(PlatformTransactionManager.class),
+                eventPublisher
         );
 
         order = Order.builder()
@@ -83,6 +87,7 @@ class PaymentServiceIpnTest {
         assertEquals("PENDING", order.getStatus());
         assertEquals("PAID", order.getPaymentStatus());
         verify(historyRepository).save(any(OrderStatusHistory.class));
+        verify(eventPublisher).publishEvent(any(OrderEmailEvent.class));   // email thanh toán thành công
     }
 
     @Test
@@ -90,6 +95,7 @@ class PaymentServiceIpnTest {
         pay("150000", true);
         assertEquals(IpnResult.ALREADY_PROCESSED, pay("150000", true));
         verify(historyRepository, times(1)).save(any(OrderStatusHistory.class));
+        verify(eventPublisher, times(1)).publishEvent(any(OrderEmailEvent.class)); // không gửi email 2 lần
     }
 
     @Test
@@ -104,6 +110,7 @@ class PaymentServiceIpnTest {
         assertEquals(IpnResult.SUCCESS, pay("150000", false));
         assertEquals(PaymentService.PAYMENT_FAILED, payment.getStatus());
         assertEquals("PENDING_PAYMENT", order.getStatus());
+        verifyNoInteractions(eventPublisher);                              // thất bại: không gửi email
     }
 
     @Test
