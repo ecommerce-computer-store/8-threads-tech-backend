@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -67,6 +68,9 @@ public class SecurityConfig {
                         // Category không cần đăng nhập
                         .requestMatchers("/api/categories/**").permitAll()
                         .requestMatchers("/api/products/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/payments/methods").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/payments/vnpay/ipn").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payments/momo/ipn").permitAll()
 
                         // Chức năng Admin
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

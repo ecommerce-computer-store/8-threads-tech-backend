@@ -19,4 +19,19 @@ public interface ProductImageRepository extends JpaRepository<ProductImage, Long
     order by pi.sortOrder, pi.id
     """)
     List<ProductDetailRows.ImageRow> findImageRows(@Param("productId") Long productId);
+
+    /**
+     * Ảnh làm snapshot cho dòng đơn hàng: ưu tiên ảnh riêng của biến thể,
+     * sau đó ảnh chung của sản phẩm (ảnh chính trước). Dùng Pageable để lấy 1 dòng.
+     */
+    @Query("""
+    select pi.imageUrl from ProductImage pi
+    where pi.product.id = :productId
+      and (pi.productVariant is null or pi.productVariant.id = :variantId)
+    order by case when pi.productVariant.id = :variantId then 0 else 1 end,
+             pi.isPrimary desc, pi.sortOrder asc, pi.id asc
+    """)
+    List<String> findImageUrls(@Param("productId") Long productId,
+                               @Param("variantId") Long variantId,
+                               org.springframework.data.domain.Pageable pageable);
 }

@@ -1,12 +1,15 @@
 package threads.tech.repository;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import threads.tech.dto.response.product.VariantRow;
 import threads.tech.entity.ProductVariant;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface ProductVariantRepository
         extends JpaRepository<ProductVariant, Long> {
@@ -17,9 +20,18 @@ public interface ProductVariantRepository
 
     List<ProductVariant> findByProductIdIn(List<Long> productIds);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select v from ProductVariant v
+        join fetch v.product p
+        where v.id = :id
+        """)
+    Optional<ProductVariant> findByIdForUpdate(@Param("id") Long id);
+
     @Query("""
         select new threads.tech.dto.response.product.VariantRow(
-            v.product.id, v.id, v.price, v.compareAtPrice, v.stockQuantity, v.attributes)
+            v.product.id, v.id, v.price, v.compareAtPrice,
+            v.stockQuantity, v.attributes)
         from ProductVariant v
         where v.product.id in :ids and v.status = 'ACTIVE'
         order by v.price asc, v.id asc
