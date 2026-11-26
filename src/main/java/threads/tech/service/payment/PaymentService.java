@@ -1,6 +1,7 @@
 package threads.tech.service.payment;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -17,6 +18,7 @@ import threads.tech.repository.OrderRepository;
 import threads.tech.repository.OrderStatusHistoryRepository;
 import threads.tech.repository.PaymentRepository;
 import threads.tech.repository.UserRepository;
+import threads.tech.service.order.OrderEmailEvent;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -57,6 +59,8 @@ public class PaymentService {
     private final MomoGateway momoGateway;
     private final TransactionTemplate tx;
 
+    private final ApplicationEventPublisher eventPublisher;
+
     public PaymentService(
             OrderRepository orderRepository,
             PaymentRepository paymentRepository,
@@ -64,7 +68,8 @@ public class PaymentService {
             UserRepository userRepository,
             VnpayGateway vnpayGateway,
             MomoGateway momoGateway,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
@@ -73,6 +78,7 @@ public class PaymentService {
         this.vnpayGateway = vnpayGateway;
         this.momoGateway = momoGateway;
         this.tx = new TransactionTemplate(transactionManager);
+        this.eventPublisher = eventPublisher;
     }
 
     public List<PaymentMethodResponse> getMethods() {
@@ -320,6 +326,7 @@ public class PaymentService {
                         .order(order).oldStatus(ORDER_PENDING_PAYMENT).newStatus(ORDER_PENDING)
                         .note("Thanh toán thành công qua " + method + ", mã GD " + transactionId)
                         .build());
+                eventPublisher.publishEvent(OrderEmailEvent.paid(order.getId()));
             } else {                                // tiền đã trừ nhưng đơn đã hủy/hết hạn
                 payment.setStatus(PAYMENT_REFUND_REQUIRED);
                 log.error("Cần hoàn tiền: đơn {} ở trạng thái {} nhưng nhận được tiền từ {} (GD {})",

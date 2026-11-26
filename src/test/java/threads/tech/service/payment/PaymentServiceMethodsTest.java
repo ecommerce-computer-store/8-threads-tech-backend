@@ -2,6 +2,7 @@ package threads.tech.service.payment;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import threads.tech.dto.response.payment.PaymentMethodResponse;
 import threads.tech.repository.OrderRepository;
@@ -32,7 +33,8 @@ class PaymentServiceMethodsTest {
                 mock(UserRepository.class),
                 vnpay,
                 momo,
-                mock(PlatformTransactionManager.class)
+                mock(PlatformTransactionManager.class),
+                mock(ApplicationEventPublisher.class)
         );
     }
 

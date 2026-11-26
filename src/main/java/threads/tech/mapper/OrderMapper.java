@@ -56,10 +56,11 @@ public interface OrderMapper {
             return null;
         }
         return switch (status) {
-            case "PENDING" -> "Đã tiếp nhận · Chờ xác nhận";
-            case "CONFIRMED" -> "Đã xác nhận";
+            case "PENDING_PAYMENT" -> "Chờ thanh toán";
+            case "PENDING" -> "Chờ xác nhận";
+            case "CONFIRMED" -> "Đang xử lý";
             case "SHIPPING" -> "Đang giao hàng";
-            case "DELIVERED" -> "Đã giao hàng";
+            case "DELIVERED" -> "Hoàn thành";
             case "CANCELLED" -> "Đã hủy";
             default -> status;
         };

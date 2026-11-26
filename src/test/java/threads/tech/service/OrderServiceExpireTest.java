@@ -9,12 +9,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.cache.CacheManager;
+import org.springframework.context.ApplicationEventPublisher;
 import threads.tech.entity.Order;
 import threads.tech.entity.OrderItem;
 import threads.tech.entity.OrderStatusHistory;
 import threads.tech.entity.ProductVariant;
 import threads.tech.repository.*;
-import threads.tech.service.OrderService;
+import threads.tech.service.order.OrderService;
 import threads.tech.service.payment.PaymentService;
 
 import java.time.LocalDateTime;
@@ -42,6 +43,7 @@ class OrderServiceExpireTest {
     @Mock PaymentRepository paymentRepository;
     @Mock CacheManager cacheManager;
     @Mock PaymentService paymentService;
+    @Mock ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     OrderService orderService;

@@ -9,7 +9,7 @@ import threads.tech.common.api.ApiResponse;
 import threads.tech.dto.request.order.CancelOrderRequest;
 import threads.tech.dto.request.order.CreateOrderRequest;
 import threads.tech.dto.response.order.OrderResponse;
-import threads.tech.service.OrderService;
+import threads.tech.service.order.OrderService;
 
 import java.util.List;
 
@@ -60,13 +60,10 @@ public class OrderController {
     public ApiResponse<OrderResponse> cancelOrder(
             Authentication authentication,
             @PathVariable String orderCode,
-            @Valid @RequestBody(required = false) CancelOrderRequest request
+            @Valid @RequestBody CancelOrderRequest request
     ) {
-        String reason = request == null ? null : request.getReason();
 
-        return ApiResponse.success(
-                "Hủy đơn hàng thành công",
-                orderService.cancelOrder(authentication.getName(), orderCode, reason)
-        );
+        return ApiResponse.success("Hủy đơn hàng thành công",
+                orderService.cancelOrder(authentication.getName(), orderCode, request.getReason()));
     }
 }
