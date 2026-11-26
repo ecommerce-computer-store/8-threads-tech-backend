@@ -17,7 +17,16 @@ public enum ErrorCode {
     USER_NOT_FOUND("ERR_USER_404", "Không tìm thấy người dùng", HttpStatus.NOT_FOUND),
     EMAIL_ALREADY_EXISTS("ERR_USER_CONFLICT_409", "Email đã được sử dụng", HttpStatus.CONFLICT),
     ACCOUNT_NOT_ACTIVATED("ERR_AUTH_403", "Tài khoản chưa được kích hoạt. Vui lòng xác thực mã OTP qua email.", HttpStatus.FORBIDDEN),
-    INVALID_CREDENTIALS("ERR_AUTH_401", "Thông tin xác thực không chính xác", HttpStatus.UNAUTHORIZED);
+    INVALID_CREDENTIALS("ERR_AUTH_401", "Thông tin xác thực không chính xác", HttpStatus.UNAUTHORIZED),
+
+    // Đơn hàng / Thanh toán
+    ORDER_NOT_FOUND("ERR_ORDER_404", "Không tìm thấy đơn hàng", HttpStatus.NOT_FOUND),
+    INSUFFICIENT_STOCK("ERR_ORDER_STOCK_409", "Sản phẩm không đủ số lượng tồn kho", HttpStatus.CONFLICT),
+    ITEM_UNAVAILABLE("ERR_ORDER_ITEM_409", "Sản phẩm không còn khả dụng", HttpStatus.CONFLICT),
+    ORDER_NOT_CANCELLABLE("ERR_ORDER_STATE_409", "Đơn hàng không thể hủy ở trạng thái hiện tại", HttpStatus.CONFLICT),
+    PAYMENT_METHOD_NOT_SUPPORTED("ERR_PAYMENT_400", "Phương thức thanh toán chưa được hỗ trợ", HttpStatus.BAD_REQUEST),
+    ORDER_NOT_PAYABLE("ERR_ORDER_PAY_409", "Đơn hàng không thể thanh toán ở trạng thái hiện tại", HttpStatus.CONFLICT),
+    PAYMENT_GATEWAY_ERROR("ERR_PAYMENT_502", "Không kết nối được cổng thanh toán", HttpStatus.BAD_GATEWAY);
 
     private final String code;
     private final String message;

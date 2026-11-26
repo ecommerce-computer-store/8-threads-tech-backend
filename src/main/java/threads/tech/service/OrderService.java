@@ -1,0 +1,614 @@
+package threads.tech.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import threads.tech.dto.request.order.CreateOrderRequest;
+import threads.tech.dto.response.order.OrderItemResponse;
+import threads.tech.dto.response.order.OrderResponse;
+import threads.tech.entity.*;
+import threads.tech.exception.BusinessException;
+import threads.tech.exception.ErrorCode;
+import threads.tech.exception.ResourceNotFoundException;
+import threads.tech.repository.*;
+import threads.tech.service.payment.PaymentMethods;
+import threads.tech.service.payment.PaymentService;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class OrderService {
+
+    private static final String STATUS_PENDING = "PENDING";
+    private static final String STATUS_PENDING_PAYMENT = "PENDING_PAYMENT";
+    private static final String STATUS_CANCELLED = "CANCELLED";
+    private static final int MAX_CANCEL_REASON_LENGTH = 1000;
+
+    private static final String PAYMENT_STATUS_PAID = "PAID";
+    private static final String PAYMENT_STATUS_REFUND_PENDING = "REFUND_PENDING";
+
+    // Cache chứa cờ "còn hàng": chỉ cần xóa khi tồn kho của một biến thể chạm hoặc rời mốc 0
+    private static final List<String> STOCK_SENSITIVE_CACHES =
+            List.of("productCards", "productCount", "productDetail");
+
+    private final UserRepository userRepository;
+    private final CartRepository cartRepository;
+    private final CartItemRepository cartItemRepository;
+    private final ProductVariantRepository productVariantRepository;
+    private final ProductImageRepository productImageRepository;
+    private final ShippingMethodRepository shippingMethodRepository;
+    private final OrderRepository orderRepository;
+    private final OrderItemRepository orderItemRepository;
+    private final OrderStatusHistoryRepository orderStatusHistoryRepository;
+    private final PaymentRepository paymentRepository;
+    private final CacheManager cacheManager;
+
+    private final PaymentService paymentService;
+
+    @Value("${payment.deadline-minutes:15}")
+    private int paymentDeadlineMinutes;
+
+    // =========================================================
+    // Tạo đơn
+    // =========================================================
+
+    @Transactional
+    public OrderResponse createOrder(
+            String email,
+            CreateOrderRequest request
+    ) {
+        // 1. Kiểm tra danh sách sản phẩm và phương thức thanh toán
+        List<Long> cartItemIds = request.getCartItemIds();
+
+        if (cartItemIds == null || cartItemIds.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Vui lòng chọn ít nhất một sản phẩm"
+            );
+        }
+
+        if (new HashSet<>(cartItemIds).size() != cartItemIds.size()) {
+            throw new IllegalArgumentException(
+                    "Danh sách sản phẩm bị trùng"
+            );
+        }
+
+        String paymentMethod = normalizePaymentMethod(request.getPaymentMethod());
+
+        // 2. Người dùng và giỏ hàng
+        User user = getUser(email);
+
+        Cart cart = cartRepository.findByUser(user)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Giỏ hàng không tồn tại"));
+
+        // 3. Lấy đúng các dòng giỏ được chọn và khóa dòng
+        List<CartItem> cartItems =
+                cartItemRepository.findSelectedItemsForUpdate(cartItemIds, cart);
+
+        if (cartItems.size() != cartItemIds.size()) {
+            throw new BusinessException(
+                    ErrorCode.ITEM_UNAVAILABLE,
+                    "Một số sản phẩm không còn trong giỏ hàng của bạn. "
+                            + "Vui lòng tải lại giỏ hàng."
+            );
+        }
+
+        // 4. Phương thức vận chuyển
+        ShippingMethod shippingMethod =
+                shippingMethodRepository.findByCodeAndStatus(
+                        request.getShippingMethodCode().trim(),
+                        "ACTIVE"
+                ).orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Phương thức vận chuyển không hợp lệ"
+                        ));
+
+        BigDecimal shippingFee = shippingMethod.getBaseCost();
+
+        if (shippingFee == null || shippingFee.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Phí vận chuyển không hợp lệ");
+        }
+
+        // 5. Khóa biến thể theo thứ tự id tăng dần để hai đơn đồng thời
+        //    chứa cùng các biến thể không khóa chéo nhau (deadlock)
+        List<CartItem> ordered = new ArrayList<>(cartItems);
+        ordered.sort(Comparator.comparing(
+                (CartItem item) -> item.getProductVariant().getId()
+        ));
+
+        BigDecimal subtotal = BigDecimal.ZERO;
+        List<OrderItem> orderItems = new ArrayList<>();
+        boolean stockBoundaryChanged = false;
+
+        for (CartItem cartItem : ordered) {
+
+            ProductVariant variant =
+                    productVariantRepository.findByIdForUpdate(
+                            cartItem.getProductVariant().getId()
+                    ).orElseThrow(() ->
+                            new BusinessException(
+                                    ErrorCode.ITEM_UNAVAILABLE,
+                                    "Phiên bản sản phẩm không còn tồn tại"
+                            ));
+
+            Product product = variant.getProduct();
+
+            if (!"ACTIVE".equalsIgnoreCase(product.getStatus())
+                    || !"ACTIVE".equalsIgnoreCase(variant.getStatus())) {
+                throw new BusinessException(
+                        ErrorCode.ITEM_UNAVAILABLE,
+                        "Sản phẩm hiện không còn kinh doanh: " + product.getName()
+                );
+            }
+
+            Integer quantity = cartItem.getQuantity();
+
+            if (quantity == null || quantity <= 0) {
+                throw new IllegalArgumentException(
+                        "Số lượng sản phẩm không hợp lệ"
+                );
+            }
+
+            int stock = variant.getStockQuantity() == null
+                    ? 0
+                    : variant.getStockQuantity();
+
+            if (stock < quantity) {
+                throw new BusinessException(
+                        ErrorCode.INSUFFICIENT_STOCK,
+                        stock == 0
+                                ? "Sản phẩm đã hết hàng: " + product.getName()
+                                : "Sản phẩm " + product.getName()
+                                        + " chỉ còn " + stock + " trong kho"
+                );
+            }
+
+            BigDecimal unitPrice = variant.getPrice();
+
+            if (unitPrice == null) {
+                throw new BusinessException(
+                        ErrorCode.ITEM_UNAVAILABLE,
+                        "Sản phẩm chưa có giá: " + product.getName()
+                );
+            }
+
+            BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+            subtotal = subtotal.add(lineTotal);
+
+            // Trừ tồn kho (đang giữ khóa dòng nên không bán vượt)
+            int remaining = stock - quantity;
+            variant.setStockQuantity(remaining);
+
+            if (remaining == 0) {
+                stockBoundaryChanged = true;
+            }
+
+            orderItems.add(OrderItem.builder()
+                    .product(product)
+                    .productVariant(variant)
+                    .productName(product.getName())
+                    .productSku(variant.getSku())
+                    .productImageUrl(findItemImageUrl(product.getId(), variant.getId()))
+                    .selectedOptions(cartItem.getSelectedOptions())
+                    .unitPrice(unitPrice)
+                    .quantity(quantity)
+                    .lineTotal(lineTotal)
+                    .build());
+        }
+
+        // 6. Tổng tiền (giảm giá chưa hỗ trợ)
+        BigDecimal discount = BigDecimal.ZERO;
+        BigDecimal total = subtotal.subtract(discount).add(shippingFee);
+
+        boolean onlinePayment = PaymentMethods.isOnline(paymentMethod);
+
+        // 7. Tạo đơn
+        Order order = Order.builder()
+                .orderCode("ORD-" + UUID.randomUUID()
+                        .toString().replace("-", "").substring(0, 20)
+                        .toUpperCase())
+                .user(user)
+                .sourceType("CART")
+                .status(onlinePayment ? STATUS_PENDING_PAYMENT : STATUS_PENDING)
+                .paymentMethod(paymentMethod)
+                .paymentStatus("UNPAID")
+                .paymentDeadline(onlinePayment
+                        ? LocalDateTime.now().plusMinutes(paymentDeadlineMinutes)
+                        : null)
+                .shippingMethod(shippingMethod)
+                .shippingMethodCode(shippingMethod.getCode())
+                .shippingMethodName(shippingMethod.getName())
+                .customerName(request.getCustomerName().trim())
+                .customerEmail(request.getCustomerEmail().trim())
+                .customerPhone(request.getCustomerPhone().trim())
+                .province(request.getProvince().trim())
+                .district(request.getDistrict().trim())
+                .ward(request.getWard().trim())
+                .addressLine(request.getAddressLine().trim())
+                .subtotalAmount(subtotal)
+                .discountAmount(discount)
+                .shippingFee(shippingFee)
+                .totalAmount(total)
+                .customerNote(blankToNull(request.getCustomerNote()))
+                .build();
+
+        Order savedOrder = orderRepository.save(order);
+
+        for (OrderItem item : orderItems) {
+            item.setOrder(savedOrder);
+        }
+
+        orderItemRepository.saveAll(orderItems);
+
+        // 8. Chỉ xóa các dòng giỏ đã đặt thành công
+        cartItemRepository.deleteAll(cartItems);
+
+        // 9. Lịch sử trạng thái
+        recordHistory(
+                savedOrder,
+                null,
+                savedOrder.getStatus(),
+                user,
+                onlinePayment
+                        ? "Khách hàng đặt hàng, chờ thanh toán " + paymentMethod
+                        : "Khách hàng đặt hàng"
+        );
+
+        // 10. Cờ "còn hàng" thay đổi thì xóa cache sau khi commit
+        if (stockBoundaryChanged) {
+            evictStockCachesAfterCommit();
+        }
+
+        return mapToOrderResponse(savedOrder, orderItems);
+    }
+
+    // =========================================================
+    // Hủy đơn (khách hàng)
+    // =========================================================
+
+    @Transactional
+    public OrderResponse cancelOrder(
+            String email,
+            String orderCode,
+            String reason
+    ) {
+        User user = getUser(email);
+
+        // Khóa dòng đơn: hai request hủy đồng thời chỉ có một request hoàn kho
+        Order order = orderRepository
+                .findByOrderCodeAndUserIdForUpdate(orderCode, user.getId())
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(ErrorCode.ORDER_NOT_FOUND));
+
+        List<OrderItem> items = orderItemRepository.findByOrder_Id(order.getId());
+
+        // Idempotent: đã hủy rồi thì trả lại kết quả hiện tại
+        if (STATUS_CANCELLED.equals(order.getStatus())) {
+            return mapToOrderResponse(order, items);
+        }
+
+        // Khách được tự hủy khi shop chưa xác nhận: PENDING và PENDING_PAYMENT
+        if (!STATUS_PENDING.equals(order.getStatus())
+                && !STATUS_PENDING_PAYMENT.equals(order.getStatus())) {
+            throw new BusinessException(ErrorCode.ORDER_NOT_CANCELLABLE,
+                    "Đơn hàng đã được xác nhận hoặc đang xử lý nên không thể tự hủy. "
+                            + "Vui lòng liên hệ 8Threads để được hỗ trợ.");
+        }
+
+        cancelLockedOrder(order, items, user, normalizeReason(reason));
+
+        return mapToOrderResponse(order, items);
+    }
+
+    // =========================================================
+    // Truy vấn
+    // =========================================================
+
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getMyOrders(String email) {
+
+        User user = getUser(email);
+
+        List<Order> orders =
+                orderRepository.findByUser_IdOrderByCreatedAtDesc(user.getId());
+
+        if (orders.isEmpty()) {
+            return List.of();
+        }
+
+        // Một truy vấn lấy item của tất cả đơn (tránh N+1)
+        List<Long> orderIds = orders.stream().map(Order::getId).toList();
+
+        Map<Long, List<OrderItem>> itemsByOrder =
+                orderItemRepository.findByOrder_IdIn(orderIds).stream()
+                        .collect(Collectors.groupingBy(
+                                item -> item.getOrder().getId()
+                        ));
+
+        return orders.stream()
+                .map(order -> mapToOrderResponse(
+                        order,
+                        itemsByOrder.getOrDefault(order.getId(), List.of())
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getOrderDetail(String email, String orderCode) {
+
+        User user = getUser(email);
+
+        Order order = orderRepository
+                .findByOrderCodeAndUser_Id(orderCode, user.getId())
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(ErrorCode.ORDER_NOT_FOUND));
+
+        return mapToOrderResponse(
+                order,
+                orderItemRepository.findByOrder_Id(order.getId())
+        );
+    }
+
+    // =========================================================
+    // Helper
+    // =========================================================
+
+    private User getUser(String email) {
+        return userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Không tìm thấy người dùng"));
+    }
+
+    /** Bỏ trống = COD. Phương thức online phải được cấu hình khóa cổng mới cho chọn. */
+    private String normalizePaymentMethod(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return PaymentMethods.COD;
+        }
+
+        String method = raw.trim().toUpperCase();
+
+        if (!PaymentMethods.isKnown(method)) {
+            throw new BusinessException(
+                    ErrorCode.PAYMENT_METHOD_NOT_SUPPORTED,
+                    "Phương thức thanh toán không hợp lệ."
+            );
+        }
+
+        if (!paymentService.isAvailable(method)) {
+            throw new BusinessException(
+                    ErrorCode.PAYMENT_METHOD_NOT_SUPPORTED,
+                    "Phương thức thanh toán này tạm thời chưa khả dụng. "
+                            + "Vui lòng chọn phương thức khác."
+            );
+        }
+
+        return method;
+    }
+
+    @Transactional
+    public boolean expireUnpaidOrder(Long orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+
+        // Kiểm tra LẠI sau khi khóa: có thể IPN vừa ghi nhận thanh toán xong
+        if (order == null
+                || !STATUS_PENDING_PAYMENT.equals(order.getStatus())
+                || order.getPaymentDeadline() == null
+                || order.getPaymentDeadline().isAfter(LocalDateTime.now())) {
+            return false;
+        }
+
+        List<OrderItem> items = orderItemRepository.findByOrder_Id(order.getId());
+        cancelLockedOrder(order, items, null, "Quá hạn thanh toán, hệ thống tự hủy");
+        return true;
+    }
+
+    /** Dùng chung cho khách hủy và job hủy. Gọi khi ĐÃ khóa dòng đơn. changedBy = null là hệ thống. */
+    private void cancelLockedOrder(Order order, List<OrderItem> items, User changedBy, String reason) {
+        boolean stockBoundaryChanged = false;
+
+        if (order.getStockReleasedAt() == null) {
+            // Khóa biến thể theo thứ tự id tăng dần (giống lúc tạo đơn) để tránh deadlock
+            List<OrderItem> sorted = new ArrayList<>(items);
+            sorted.sort(Comparator.comparing(
+                    (OrderItem item) -> item.getProductVariant().getId()
+            ));
+
+            for (OrderItem item : sorted) {
+                ProductVariant variant = productVariantRepository
+                        .findByIdForUpdate(item.getProductVariant().getId())
+                        .orElse(null);
+
+                if (variant == null) {
+                    continue; // biến thể đã bị xóa khỏi hệ thống
+                }
+
+                int stock = variant.getStockQuantity() == null
+                        ? 0
+                        : variant.getStockQuantity();
+
+                if (stock == 0 && item.getQuantity() > 0) {
+                    stockBoundaryChanged = true; // hết hàng -> có hàng lại, phải xóa cache
+                }
+
+                variant.setStockQuantity(stock + item.getQuantity());
+            }
+
+            order.setStockReleasedAt(LocalDateTime.now());
+        }
+
+        // Link thanh toán còn mở thì vô hiệu: IPN đến sau sẽ thành REFUND_REQUIRED
+        paymentRepository.markPendingAs(order.getId(), "CANCELLED");
+
+        // Đã trả online rồi mới hủy: tiền phải được hoàn
+        if (PAYMENT_STATUS_PAID.equals(order.getPaymentStatus())) {
+            order.setPaymentStatus(PAYMENT_STATUS_REFUND_PENDING);
+        }
+
+        String oldStatus = order.getStatus();
+        order.setStatus(STATUS_CANCELLED);
+        order.setCancelledAt(LocalDateTime.now());
+        order.setCancelReason(reason);
+
+        recordHistory(order, oldStatus, STATUS_CANCELLED, changedBy, reason);
+
+        if (stockBoundaryChanged) {
+            evictStockCachesAfterCommit();
+        }
+    }
+
+    private String findItemImageUrl(Long productId, Long variantId) {
+        List<String> urls = productImageRepository.findImageUrls(
+                productId,
+                variantId,
+                PageRequest.of(0, 1)
+        );
+
+        return urls.isEmpty() ? null : urls.get(0);
+    }
+
+    private void recordHistory(
+            Order order,
+            String oldStatus,
+            String newStatus,
+            User changedBy,
+            String note
+    ) {
+        orderStatusHistoryRepository.save(
+                OrderStatusHistory.builder()
+                        .order(order)
+                        .oldStatus(oldStatus)
+                        .newStatus(newStatus)
+                        .changedBy(changedBy)
+                        .note(note)
+                        .build()
+        );
+    }
+
+    private String normalizeReason(String reason) {
+        String value = blankToNull(reason);
+
+        if (value == null) {
+            return "Khách hàng hủy đơn";
+        }
+
+        return value.length() > MAX_CANCEL_REASON_LENGTH
+                ? value.substring(0, MAX_CANCEL_REASON_LENGTH)
+                : value;
+    }
+
+    private String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /**
+     * Xóa cache có cờ "còn hàng" SAU khi giao dịch commit.
+     * Nếu xóa trước commit, request khác có thể nạp lại dữ liệu cũ vào cache.
+     */
+    private void evictStockCachesAfterCommit() {
+        Runnable evict = () -> {
+            for (String name : STOCK_SENSITIVE_CACHES) {
+                Cache cache = cacheManager.getCache(name);
+
+                if (cache != null) {
+                    cache.clear();
+                }
+            }
+        };
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            evict.run();
+                        }
+                    }
+            );
+        } else {
+            evict.run();
+        }
+    }
+
+    /** Đơn online đang chờ thanh toán và chưa quá hạn: khách còn bấm "Thanh toán" được. */
+    private boolean isPayable(Order order) {
+        return STATUS_PENDING_PAYMENT.equals(order.getStatus())
+                && PaymentMethods.isOnline(order.getPaymentMethod())
+                && order.getPaymentDeadline() != null
+                && LocalDateTime.now().isBefore(order.getPaymentDeadline());
+    }
+
+    private OrderResponse mapToOrderResponse(Order order, List<OrderItem> items) {
+
+        List<OrderItemResponse> itemResponses = items.stream()
+                .map(item -> OrderItemResponse.builder()
+                        .productId(item.getProduct().getId())
+                        .productVariantId(item.getProductVariant().getId())
+                        .productName(item.getProductName())
+                        .productSku(item.getProductSku())
+                        .productImageUrl(item.getProductImageUrl())
+                        .selectedOptions(item.getSelectedOptions())
+                        .unitPrice(item.getUnitPrice())
+                        .quantity(item.getQuantity())
+                        .lineTotal(item.getLineTotal())
+                        .build())
+                .toList();
+
+        String deliveryAddress = String.join(", ",
+                order.getAddressLine(),
+                order.getWard(),
+                order.getDistrict(),
+                order.getProvince()
+        );
+
+        return OrderResponse.builder()
+                .id(order.getId())
+                .orderCode(order.getOrderCode())
+                .status(order.getStatus())
+                .paymentMethod(order.getPaymentMethod())
+                .paymentStatus(order.getPaymentStatus())
+                .canCancel(STATUS_PENDING.equals(order.getStatus())
+                        || STATUS_PENDING_PAYMENT.equals(order.getStatus()))
+                .canPay(isPayable(order))
+                .paymentDeadline(order.getPaymentDeadline())
+                .customerName(order.getCustomerName())
+                .customerEmail(order.getCustomerEmail())
+                .customerPhone(order.getCustomerPhone())
+                .province(order.getProvince())
+                .district(order.getDistrict())
+                .ward(order.getWard())
+                .addressLine(order.getAddressLine())
+                .deliveryAddress(deliveryAddress)
+                .shippingMethodCode(order.getShippingMethodCode())
+                .shippingMethodName(order.getShippingMethodName())
+                .subtotalAmount(order.getSubtotalAmount())
+                .discountAmount(order.getDiscountAmount())
+                .shippingFee(order.getShippingFee())
+                .totalAmount(order.getTotalAmount())
+                .customerNote(order.getCustomerNote())
+                .cancelReason(order.getCancelReason())
+                .createdAt(order.getCreatedAt())
+                .cancelledAt(order.getCancelledAt())
+                .items(itemResponses)
+                .build();
+    }
+}
