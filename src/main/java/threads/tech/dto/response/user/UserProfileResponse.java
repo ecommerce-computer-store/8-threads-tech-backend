@@ -8,6 +8,7 @@ import threads.tech.dto.response.user.UserOrderResponse;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -21,6 +22,7 @@ public class UserProfileResponse {
     private String phone;
     private String status;
     private LocalDateTime createdAt;
+    private List<String> roles;
 
     // Các trường bổ sung cho trang Hồ sơ cá nhân
     private LocalDate dateOfBirth;

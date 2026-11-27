@@ -43,7 +43,6 @@ public class UserProfileService {
         User user = getUserByEmail(email);
 
         UserProfileResponse response = userMapper.toProfileResponse(user);
-
         // Địa chỉ mặc định hiển thị ở block bên dưới
         response.setDefaultAddress(
                 addressRepository.findByUser_IdAndIsDefaultTrue(user.getId())

@@ -5,6 +5,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import threads.tech.dto.request.product.ProductRequest;
+import threads.tech.dto.request.product.ProductImageRequest;
 import threads.tech.dto.request.product.ProductVariantRequest;
 import threads.tech.dto.response.product.ProductResponse;
 import threads.tech.entity.*;
@@ -54,6 +55,8 @@ public class ProductService {
     @CacheEvict(value = {"productCards", "productCount", "productDetail", "productReviews"}, allEntries = true)
     public ProductResponse create(ProductRequest request) {
 
+        validateProduct(request);
+
         if (productRepository.existsBySlug(request.getSlug())) {
             throw new BusinessException(
                     ErrorCode.DUPLICATE_RESOURCE,
@@ -68,7 +71,9 @@ public class ProductService {
         product.setCategory(findCategory(request.getCategoryId()));
         product.setBrand(findBrand(request.getBrandId()));
         product.setViewCount(0L);
-        product.setStatus(getStatus(request.getStatus()));
+        if (request.getStatus() != null && !request.getStatus().isBlank()) {
+            product.setStatus(request.getStatus());
+        }
 
         // Tạo các phiên bản
         if (request.getVariants() != null) {
@@ -101,6 +106,10 @@ public class ProductService {
             }
         }
 
+        if (request.getImages() != null) {
+            syncImages(product, request.getImages());
+        }
+
         return productMapper.toResponse(
                 productRepository.save(product)
         );
@@ -109,6 +118,8 @@ public class ProductService {
     // Cập nhật sản phẩm và các phiên bản
     @CacheEvict(value = {"productCards", "productCount", "productDetail", "productReviews"}, allEntries = true)
     public ProductResponse update(Long id, ProductRequest request) {
+
+        validateProduct(request);
 
         Product product = findProduct(id);
 
@@ -133,6 +144,7 @@ public class ProductService {
         if (request.getVariants() != null) {
 
             Set<String> skus = new HashSet<>();
+            Set<Long> retainedVariantIds = new HashSet<>();
 
             for (ProductVariantRequest variantRequest : request.getVariants()) {
 
@@ -187,6 +199,7 @@ public class ProductService {
                     productVariantMapper.updateEntity(
                             variantRequest, variant
                     );
+                    retainedVariantIds.add(variant.getId());
                 }
 
                 variant.setStatus(getStatus(variantRequest.getStatus()));
@@ -195,6 +208,21 @@ public class ProductService {
                     variant.setStockQuantity(0);
                 }
             }
+
+            product.getVariants().removeIf(variant -> {
+                boolean removed = variant.getId() != null
+                        && !retainedVariantIds.contains(variant.getId());
+                if (removed) {
+                    product.getImages().stream()
+                            .filter(image -> image.getProductVariant() == variant)
+                            .forEach(image -> image.setProductVariant(null));
+                }
+                return removed;
+            });
+        }
+
+        if (request.getImages() != null) {
+            syncImages(product, request.getImages());
         }
 
         return productMapper.toResponse(
@@ -211,18 +239,75 @@ public class ProductService {
 
     private void validateVariant(ProductVariantRequest request) {
 
-        if (request.getSku() == null || request.getSku().isBlank()
+        if (request == null
+                || request.getSku() == null || request.getSku().isBlank()
                 || request.getName() == null || request.getName().isBlank()
                 || request.getPrice() == null
-                || request.getPrice().signum() < 0) {
+                || request.getPrice().signum() < 0
+                || (request.getStockQuantity() != null && request.getStockQuantity() < 0)) {
 
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST,
-                    "SKU, tên phiên bản và giá bán là bắt buộc; giá không được âm"
+                    "SKU, tên phiên bản và giá bán là bắt buộc; giá và tồn kho không được âm"
             );
         }
 
         validateStatus(request.getStatus());
+    }
+
+    private void validateProduct(ProductRequest request) {
+        if (request == null
+                || request.getName() == null || request.getName().isBlank()
+                || request.getSlug() == null || request.getSlug().isBlank()
+                || request.getCategoryId() == null) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Tên, slug và danh mục sản phẩm là bắt buộc"
+            );
+        }
+    }
+
+    private void syncImages(Product product, List<ProductImageRequest> imageRequests) {
+        product.getImages().clear();
+
+        for (int index = 0; index < imageRequests.size(); index++) {
+            ProductImageRequest request = imageRequests.get(index);
+            if (request == null || request.getImageUrl() == null || request.getImageUrl().isBlank()) {
+                throw new BusinessException(
+                        ErrorCode.INVALID_REQUEST,
+                        "Đường dẫn ảnh sản phẩm không được để trống"
+                );
+            }
+
+            ProductVariant variant = null;
+            if (request.getVariantId() != null) {
+                variant = product.getVariants().stream()
+                        .filter(item -> request.getVariantId().equals(item.getId()))
+                        .findFirst()
+                        .orElseThrow(() -> new BusinessException(
+                                ErrorCode.RESOURCE_NOT_FOUND,
+                                "Không tìm thấy phiên bản ảnh thuộc sản phẩm"
+                        ));
+            } else if (request.getVariantSku() != null && !request.getVariantSku().isBlank()) {
+                String variantSku = request.getVariantSku();
+                variant = product.getVariants().stream()
+                        .filter(item -> variantSku.equals(item.getSku()))
+                        .findFirst()
+                        .orElseThrow(() -> new BusinessException(
+                                ErrorCode.RESOURCE_NOT_FOUND,
+                                "Không tìm thấy phiên bản ảnh có SKU: " + variantSku
+                        ));
+            }
+
+            product.getImages().add(ProductImage.builder()
+                    .product(product)
+                    .productVariant(variant)
+                    .imageUrl(request.getImageUrl().trim())
+                    .publicId(request.getPublicId())
+                    .isPrimary(Boolean.TRUE.equals(request.getIsPrimary()))
+                    .sortOrder(request.getSortOrder() == null ? index : request.getSortOrder())
+                    .build());
+        }
     }
 
     private Product findProduct(Long id) {

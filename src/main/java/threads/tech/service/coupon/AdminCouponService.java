@@ -1,0 +1,212 @@
+package threads.tech.service.coupon;
+
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import threads.tech.common.api.PageResponse;
+import threads.tech.dto.request.coupon.CouponRequest;
+import threads.tech.dto.response.coupon.CouponResponse;
+import threads.tech.entity.Coupon;
+import threads.tech.exception.BusinessException;
+import threads.tech.exception.DuplicateResourceException;
+import threads.tech.exception.ErrorCode;
+import threads.tech.exception.ResourceNotFoundException;
+import threads.tech.repository.CouponRepository;
+import threads.tech.repository.CouponUsageRepository;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Set;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class AdminCouponService {
+    private static final Set<String> SORT_FIELDS = Set.of(
+            "code", "name", "discountType", "discountValue", "startsAt", "expiresAt",
+            "status", "usageCount", "createdAt", "updatedAt");
+    private static final Set<String> DISCOUNT_TYPES = Set.of("PERCENTAGE", "FIXED");
+    private static final Set<String> STATUSES = Set.of("ACTIVE", "INACTIVE");
+
+    private final CouponRepository couponRepository;
+    private final CouponUsageRepository couponUsageRepository;
+
+    public PageResponse<CouponResponse> getCoupons(
+            int page, int size, String sortBy, String sortDirection, String search, String status) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw invalidRequest("Trang phải từ 0 trở lên và kích thước trang từ 1 đến 100");
+        }
+
+        String normalizedSort = sortBy == null || sortBy.isBlank() ? "createdAt" : sortBy;
+        if (!SORT_FIELDS.contains(normalizedSort)) {
+            throw invalidRequest("sortBy không được hỗ trợ");
+        }
+
+        Sort.Direction direction;
+        try {
+            direction = Sort.Direction.fromString(
+                    sortDirection == null || sortDirection.isBlank() ? "desc" : sortDirection);
+        } catch (IllegalArgumentException ex) {
+            throw invalidRequest("sortDirection chỉ được ASC hoặc DESC");
+        }
+
+        String normalizedStatus = normalizeOptional(status, STATUSES, "status");
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, normalizedSort));
+        Page<CouponResponse> result = couponRepository.findAll(
+                        buildSpecification(search, normalizedStatus), pageable)
+                .map(this::toResponse);
+        return new PageResponse<>(result.getContent(), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages(), result.isLast());
+    }
+
+    public CouponResponse getCoupon(Long id) {
+        return toResponse(findCoupon(id));
+    }
+
+    @Transactional
+    public CouponResponse createCoupon(CouponRequest request) {
+        validateRequest(request, 0);
+        String code = normalizeCode(request.getCode());
+        if (couponRepository.existsByCodeIgnoreCase(code)) {
+            throw new DuplicateResourceException("Mã khuyến mãi đã tồn tại");
+        }
+
+        Coupon coupon = new Coupon();
+        applyRequest(coupon, request, code);
+        coupon.setUsageCount(0);
+        return toResponse(couponRepository.save(coupon));
+    }
+
+    @Transactional
+    public CouponResponse updateCoupon(Long id, CouponRequest request) {
+        Coupon coupon = findCoupon(id);
+        validateRequest(request, coupon.getUsageCount());
+        String code = normalizeCode(request.getCode());
+        if (couponRepository.existsByCodeIgnoreCaseAndIdNot(code, id)) {
+            throw new DuplicateResourceException("Mã khuyến mãi đã tồn tại");
+        }
+
+        applyRequest(coupon, request, code);
+        return toResponse(couponRepository.save(coupon));
+    }
+
+    @Transactional
+    public void deleteCoupon(Long id) {
+        Coupon coupon = findCoupon(id);
+        if (couponUsageRepository.existsByCoupon_Id(id)) {
+            throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE,
+                    "Không thể xóa khuyến mãi đã phát sinh lượt sử dụng");
+        }
+        couponRepository.delete(coupon);
+    }
+
+    private Specification<Coupon> buildSpecification(String search, String status) {
+        return (root, query, criteriaBuilder) -> {
+            var predicates = new ArrayList<Predicate>();
+            if (search != null && !search.isBlank()) {
+                String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                predicates.add(criteriaBuilder.or(
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("code")), pattern),
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("name")), pattern),
+                        criteriaBuilder.like(criteriaBuilder.lower(
+                                criteriaBuilder.coalesce(root.get("description"), "")), pattern)));
+            }
+            if (status != null) {
+                predicates.add(criteriaBuilder.equal(root.get("status"), status));
+            }
+            return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private void validateRequest(CouponRequest request, int usageCount) {
+        String discountType = normalizeOptional(request.getDiscountType(), DISCOUNT_TYPES, "discountType");
+        normalizeOptional(request.getStatus(), STATUSES, "status");
+        if (request.getStartsAt() != null && request.getExpiresAt() != null
+                && !request.getStartsAt().isBefore(request.getExpiresAt())) {
+            throw invalidRequest("startsAt phải trước expiresAt");
+        }
+        if ("PERCENTAGE".equals(discountType)
+                && request.getDiscountValue() != null
+                && request.getDiscountValue().compareTo(new BigDecimal("100")) > 0) {
+            throw invalidRequest("discountValue của khuyến mãi phần trăm không được vượt quá 100");
+        }
+        if (request.getUsageLimit() != null && request.getUsageLimit() < usageCount) {
+            throw invalidRequest("usageLimit không được nhỏ hơn usageCount hiện tại");
+        }
+        String code = normalizeCode(request.getCode());
+        if (code.length() > 50) {
+            throw invalidRequest("code không được vượt quá 50 ký tự sau khi chuẩn hóa");
+        }
+    }
+
+    private void applyRequest(Coupon coupon, CouponRequest request, String code) {
+        coupon.setCode(code);
+        coupon.setName(request.getName().trim());
+        coupon.setDescription(request.getDescription() == null || request.getDescription().isBlank()
+                ? null : request.getDescription().trim());
+        coupon.setDiscountType(request.getDiscountType().trim().toUpperCase(Locale.ROOT));
+        coupon.setDiscountValue(request.getDiscountValue());
+        coupon.setMinOrderValue(request.getMinOrderValue());
+        coupon.setMaxDiscountAmount(request.getMaxDiscountAmount());
+        coupon.setUsageLimit(request.getUsageLimit());
+        coupon.setPerUserUsageLimit(request.getPerUserUsageLimit());
+        coupon.setStartsAt(request.getStartsAt());
+        coupon.setExpiresAt(request.getExpiresAt());
+        coupon.setStatus(request.getStatus().trim().toUpperCase(Locale.ROOT));
+    }
+
+    private Coupon findCoupon(Long id) {
+        return couponRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khuyến mãi"));
+    }
+
+    private CouponResponse toResponse(Coupon coupon) {
+        Integer remainingUsage = coupon.getUsageLimit() == null
+                ? null : Math.max(0, coupon.getUsageLimit() - coupon.getUsageCount());
+        return CouponResponse.builder()
+                .id(coupon.getId())
+                .code(coupon.getCode())
+                .name(coupon.getName())
+                .description(coupon.getDescription())
+                .discountType(coupon.getDiscountType())
+                .discountValue(coupon.getDiscountValue())
+                .minOrderValue(coupon.getMinOrderValue())
+                .maxDiscountAmount(coupon.getMaxDiscountAmount())
+                .usageLimit(coupon.getUsageLimit())
+                .usageCount(coupon.getUsageCount())
+                .remainingUsage(remainingUsage)
+                .perUserUsageLimit(coupon.getPerUserUsageLimit())
+                .startsAt(coupon.getStartsAt())
+                .expiresAt(coupon.getExpiresAt())
+                .status(coupon.getStatus())
+                .createdAt(coupon.getCreatedAt())
+                .updatedAt(coupon.getUpdatedAt())
+                .build();
+    }
+
+    private String normalizeCode(String code) {
+        return code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String normalizeOptional(String value, Set<String> allowed, String field) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        if (!allowed.contains(normalized)) {
+            throw invalidRequest(field + " không hợp lệ");
+        }
+        return normalized;
+    }
+
+    private BusinessException invalidRequest(String message) {
+        return new BusinessException(ErrorCode.INVALID_REQUEST, message);
+    }
+}

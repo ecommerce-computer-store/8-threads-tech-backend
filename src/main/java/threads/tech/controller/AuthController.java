@@ -71,6 +71,14 @@ public class AuthController {
         );
     }
 
+    @PostMapping("/admin/login")
+    public ResponseEntity<ApiResponse<AuthResponse>> adminLogin(
+            @Valid @RequestBody LoginRequest request
+    ) {
+        AuthResponse result = authService.adminLogin(request);
+        return ResponseEntity.ok(ApiResponse.success("Đăng nhập quản trị thành công", result));
+    }
+
     // UC03: Đăng nhập bằng Google
     @PostMapping("/google")
     public ResponseEntity<?> googleLogin(

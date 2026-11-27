@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 import threads.tech.entity.User;
 import threads.tech.repository.UserRepository;
 
+import java.util.Locale;
+
 @Service
 @RequiredArgsConstructor
 public class CustomUserDetailsService implements UserDetailsService {
@@ -34,7 +36,8 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .password(user.getPasswordHash())
                 .authorities(
                         user.getRoles().stream()
-                                .map(role -> "ROLE_" + role.getCode())
+                                .map(role -> role.getCode().toUpperCase(Locale.ROOT))
+                                .map(role -> role.startsWith("ROLE_") ? role : "ROLE_" + role)
                                 .toArray(String[]::new)
                 )
                 .disabled(!"ACTIVE".equals(user.getStatus()))

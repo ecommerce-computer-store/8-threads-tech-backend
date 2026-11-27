@@ -23,4 +23,5 @@ public class ProductRequest {
     private String status;
 
     private List<ProductVariantRequest> variants;
+    private List<ProductImageRequest> images;
 }

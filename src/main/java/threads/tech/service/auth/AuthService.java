@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import threads.tech.entity.User;
@@ -38,6 +39,8 @@ import java.security.SecureRandom;
 import java.util.HashSet;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.Locale;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -150,17 +153,20 @@ public class AuthService {
     // UC02: Đăng nhập bằng Email và Password
     @Transactional
     public AuthResponse login(LoginRequest request) {
+        return login(request, false);
+    }
 
-        String email = request.getEmail()
-                .trim()
-                .toLowerCase();
+    @Transactional
+    public AuthResponse adminLogin(LoginRequest request) {
+        return login(request, true);
+    }
 
+    private AuthResponse login(LoginRequest request, boolean adminOnly) {
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
         User user = userRepository
                 .findByEmailIgnoreCase(email)
                 .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Email hoặc mật khẩu không chính xác"
-                        )
+                        new BusinessException(ErrorCode.INVALID_CREDENTIALS)
                 );
 
         if ("PENDING".equals(user.getStatus())) {
@@ -176,13 +182,21 @@ public class AuthService {
             );
         }
 
-        // Spring Security xác thực email và mật khẩu
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        email,
-                        request.getPassword()
-                )
-        );
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, request.getPassword())
+            );
+        } catch (BadCredentialsException ex) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+
+        List<String> roles = getRoleCodes(user);
+        if (adminOnly && !roles.contains("ADMIN")) {
+            throw new BusinessException(
+                    ErrorCode.ACCESS_DENIED,
+                    "Tài khoản không có quyền quản trị"
+            );
+        }
 
         // Tạo JWT
         String token = jwtService.generateToken(user);
@@ -200,11 +214,15 @@ public class AuthService {
 
         user.setLastLoginAt(LocalDateTime.now());
 
+        var profile = userMapper.toBasicResponse(user);
+        profile.setRoles(roles);
+
         return AuthResponse.builder()
                 .accessToken(token)
                 .tokenType("Bearer")
                 .expiresAt(jwtService.extractExpiration(token))
-                .user(userMapper.toBasicResponse(user))
+                .user(profile)
+                .roles(roles)
                 .build();
     }
 
@@ -312,11 +330,14 @@ public class AuthService {
         user.setLastLoginAt(LocalDateTime.now());
 
         // 10. Trả response giống đăng nhập thông thường
+        var profile = userMapper.toBasicResponse(user);
+        profile.setRoles(getRoleCodes(user));
         return AuthResponse.builder()
                 .accessToken(token)
                 .tokenType("Bearer")
                 .expiresAt(jwtService.extractExpiration(token))
-                .user(userMapper.toBasicResponse(user))
+                .user(profile)
+                .roles(profile.getRoles())
                 .build();
     }
 
@@ -534,5 +555,14 @@ public class AuthService {
                     "OTP không chính xác"
             );
         }
+    }
+
+    private List<String> getRoleCodes(User user) {
+        return user.getRoles().stream()
+                .map(Role::getCode)
+                .map(role -> role.toUpperCase(Locale.ROOT))
+                .map(role -> role.startsWith("ROLE_") ? role.substring(5) : role)
+                .sorted()
+                .toList();
     }
 }
