@@ -104,4 +104,16 @@ public class GlobalExceptionHandler {
                 .status(ErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus())
                 .body(response);
     }
+
+    // Sai email/mật khẩu khi đăng nhập: lỗi của người dùng (401), không phải lỗi hệ thống (500)
+    @ExceptionHandler(org.springframework.security.authentication.BadCredentialsException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBadCredentials(
+            org.springframework.security.authentication.BadCredentialsException ex) {
+
+        log.warn("Đăng nhập thất bại: sai email hoặc mật khẩu");
+
+        return ResponseEntity
+                .status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                .body(ApiResponse.error("Email hoặc mật khẩu không chính xác"));
+    }
 }

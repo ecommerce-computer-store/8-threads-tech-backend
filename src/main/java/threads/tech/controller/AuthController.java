@@ -5,14 +5,12 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 
 import threads.tech.common.api.ApiResponse;
-import threads.tech.dto.request.auth.GoogleLoginRequest;
-import threads.tech.dto.request.auth.RegisterRequest;
-import threads.tech.dto.request.auth.LoginRequest;
-import threads.tech.dto.request.auth.VerifyOtpRequest;
+import threads.tech.dto.request.auth.*;
 import threads.tech.dto.response.auth.AuthResponse;
 
 import threads.tech.service.auth.AuthService;
@@ -109,6 +107,39 @@ public class AuthController {
                         null
                 )
         );
+    }
+
+    // UC04 bước 1: gửi OTP đặt lại mật khẩu
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse<Void>> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request) {
+        authService.forgotPassword(request.getEmail());
+        return ResponseEntity.ok(ApiResponse.success("Mã OTP đã được gửi tới email của bạn", null));
+    }
+
+    // UC04 bước 2: kiểm tra OTP
+    @PostMapping("/verify-reset-otp")
+    public ResponseEntity<ApiResponse<Void>> verifyResetOtp(
+            @Valid @RequestBody VerifyResetOtpRequest request) {
+        authService.verifyResetOtp(request.getEmail(), request.getOtp());
+        return ResponseEntity.ok(ApiResponse.success("Mã OTP hợp lệ", null));
+    }
+
+    // UC04 bước 3: đặt mật khẩu mới
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok(ApiResponse.success("Đặt lại mật khẩu thành công", null));
+    }
+
+    // UC07: đổi mật khẩu (cần đăng nhập)
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(
+            Authentication authentication,
+            @Valid @RequestBody ChangePasswordRequest request) {
+        authService.changePassword(authentication.getName(), request);
+        return ResponseEntity.ok(ApiResponse.success("Đổi mật khẩu thành công, vui lòng đăng nhập lại", null));
     }
 
     // Đăng xuất
