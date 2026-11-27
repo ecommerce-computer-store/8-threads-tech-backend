@@ -1,16 +1,23 @@
 package threads.tech.service.order;
 
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import threads.tech.common.api.PageResponse;
 import threads.tech.dto.request.order.CreateOrderRequest;
+import threads.tech.dto.response.order.AdminOrderListItemResponse;
 import threads.tech.dto.response.order.OrderItemResponse;
 import threads.tech.dto.response.order.OrderResponse;
 import threads.tech.entity.*;
@@ -27,7 +34,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -42,6 +51,12 @@ public class OrderService {
 
     private static final String PAYMENT_STATUS_PAID = "PAID";
     private static final String PAYMENT_STATUS_REFUND_PENDING = "REFUND_PENDING";
+    private static final Set<String> ORDER_STATUSES = Set.of(
+            STATUS_PENDING_PAYMENT, STATUS_PENDING, "CONFIRMED", "SHIPPING", "DELIVERED", STATUS_CANCELLED
+    );
+    private static final Set<String> ADMIN_ORDER_SORT_FIELDS = Set.of(
+            "createdAt", "updatedAt", "totalAmount", "orderCode", "id"
+    );
 
     // Cache chứa cờ "còn hàng": chỉ cần xóa khi tồn kho của một biến thể chạm hoặc rời mốc 0
     private static final List<String> STOCK_SENSITIVE_CACHES =
@@ -367,6 +382,155 @@ public class OrderService {
                 order,
                 orderItemRepository.findByOrder_Id(order.getId())
         );
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AdminOrderListItemResponse> getAdminOrders(
+            int page, int size, String sortBy, String sortDirection, String search, String status
+    ) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                    "Trang phải từ 0 trở lên và kích thước trang từ 1 đến 100");
+        }
+
+        String normalizedSort = sortBy == null || sortBy.isBlank() ? "createdAt" : sortBy.trim();
+        if (!ADMIN_ORDER_SORT_FIELDS.contains(normalizedSort)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                    "sortBy chỉ hỗ trợ createdAt, updatedAt, totalAmount, orderCode hoặc id");
+        }
+
+        Sort.Direction direction;
+        try {
+            direction = Sort.Direction.fromString(
+                    sortDirection == null || sortDirection.isBlank() ? "desc" : sortDirection
+            );
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "sortDirection chỉ được ASC hoặc DESC");
+        }
+
+        String normalizedStatus = normalizeOptionalOrderStatus(status);
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, normalizedSort));
+        Page<Order> result = orderRepository.findAll(
+                buildAdminOrderSpecification(search, normalizedStatus),
+                pageable
+        );
+
+        return new PageResponse<>(
+                result.getContent().stream().map(this::mapToAdminOrderListItem).toList(),
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages(),
+                result.isLast()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getAdminOrderDetail(String orderCode) {
+        Order order = orderRepository.findByOrderCode(orderCode)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.ORDER_NOT_FOUND));
+        return mapToOrderResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
+    }
+
+    @Transactional
+    public OrderResponse updateAdminOrderStatus(String adminEmail, String orderCode, String rawStatus, String rawNote) {
+        User admin = getUser(adminEmail);
+        Order order = orderRepository.findByOrderCodeForUpdate(orderCode)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.ORDER_NOT_FOUND));
+        String newStatus = normalizeOrderStatus(rawStatus);
+        String oldStatus = order.getStatus();
+
+        if (newStatus.equals(oldStatus)) {
+            return mapToOrderResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
+        }
+
+        String note = blankToNull(rawNote);
+        if (!isAllowedAdminTransition(oldStatus, newStatus)) {
+            throw new BusinessException(ErrorCode.ORDER_STATUS_TRANSITION_INVALID,
+                    "Không thể chuyển trạng thái đơn hàng từ " + oldStatus + " sang " + newStatus);
+        }
+
+        if (STATUS_CANCELLED.equals(newStatus)) {
+            if (note == null) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST, "Vui lòng nhập lý do hủy đơn hàng");
+            }
+            cancelLockedOrder(order, orderItemRepository.findByOrder_Id(order.getId()), admin, note);
+        } else {
+            if ("DELIVERED".equals(newStatus)) {
+                if (PaymentMethods.COD.equals(order.getPaymentMethod())) {
+                    order.setPaymentStatus(PAYMENT_STATUS_PAID);
+                } else if (!PAYMENT_STATUS_PAID.equals(order.getPaymentStatus())) {
+                    throw new BusinessException(ErrorCode.ORDER_STATUS_TRANSITION_INVALID,
+                            "Chỉ có thể xác nhận đã giao sau khi đơn hàng được thanh toán");
+                }
+            }
+            order.setStatus(newStatus);
+            if ("DELIVERED".equals(newStatus)) {
+                order.setReceivedAt(LocalDateTime.now());
+            }
+            recordHistory(order, oldStatus, newStatus, admin, note);
+        }
+
+        return mapToOrderResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
+    }
+
+    private Specification<Order> buildAdminOrderSpecification(String search, String status) {
+        return (root, query, criteriaBuilder) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (search != null && !search.isBlank()) {
+                String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                predicates.add(criteriaBuilder.or(
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("orderCode")), pattern),
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("customerName")), pattern),
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("customerEmail")), pattern),
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("customerPhone")), pattern)
+                ));
+            }
+            if (status != null) {
+                predicates.add(criteriaBuilder.equal(root.get("status"), status));
+            }
+            return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private AdminOrderListItemResponse mapToAdminOrderListItem(Order order) {
+        return AdminOrderListItemResponse.builder()
+                .id(order.getId())
+                .orderCode(order.getOrderCode())
+                .createdAt(order.getCreatedAt())
+                .status(order.getStatus())
+                .paymentMethod(order.getPaymentMethod())
+                .paymentStatus(order.getPaymentStatus())
+                .customerName(order.getCustomerName())
+                .customerEmail(order.getCustomerEmail())
+                .customerPhone(order.getCustomerPhone())
+                .totalAmount(order.getTotalAmount())
+                .build();
+    }
+
+    private String normalizeOptionalOrderStatus(String rawStatus) {
+        if (rawStatus == null || rawStatus.isBlank()) {
+            return null;
+        }
+        return normalizeOrderStatus(rawStatus);
+    }
+
+    private String normalizeOrderStatus(String rawStatus) {
+        String status = rawStatus == null ? "" : rawStatus.trim().toUpperCase(Locale.ROOT);
+        if (!ORDER_STATUSES.contains(status)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "Trạng thái đơn hàng không hợp lệ");
+        }
+        return status;
+    }
+
+    private boolean isAllowedAdminTransition(String current, String target) {
+        return switch (current) {
+            case STATUS_PENDING_PAYMENT -> STATUS_CANCELLED.equals(target);
+            case STATUS_PENDING -> "CONFIRMED".equals(target) || STATUS_CANCELLED.equals(target);
+            case "CONFIRMED" -> "SHIPPING".equals(target) || STATUS_CANCELLED.equals(target);
+            case "SHIPPING" -> "DELIVERED".equals(target);
+            default -> false;
+        };
     }
 
     // =========================================================

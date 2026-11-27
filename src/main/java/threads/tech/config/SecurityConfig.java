@@ -55,6 +55,7 @@ public class SecurityConfig {
                                 "/api/auth/register",
                                 "/api/auth/verify-email",
                                 "/api/auth/login",
+                                "/api/auth/admin/login",
                                 "/api/auth/google",
                                 "/api/auth/resend-otp",
                                 "/api/auth/logout",

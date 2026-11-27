@@ -12,6 +12,7 @@ public enum ErrorCode {
     // Tài nguyên & Dữ liệu
     RESOURCE_NOT_FOUND("ERR_NOT_FOUND_404", "Không tìm thấy tài nguyên", HttpStatus.NOT_FOUND),
     DUPLICATE_RESOURCE("ERR_CONFLICT_409", "Dữ liệu đã tồn tại", HttpStatus.CONFLICT),
+    ACCESS_DENIED("ERR_FORBIDDEN_403", "Bạn không có quyền thực hiện thao tác này", HttpStatus.FORBIDDEN),
 
     // Người dùng / Xác thực
     USER_NOT_FOUND("ERR_USER_404", "Không tìm thấy người dùng", HttpStatus.NOT_FOUND),
@@ -24,6 +25,7 @@ public enum ErrorCode {
     INSUFFICIENT_STOCK("ERR_ORDER_STOCK_409", "Sản phẩm không đủ số lượng tồn kho", HttpStatus.CONFLICT),
     ITEM_UNAVAILABLE("ERR_ORDER_ITEM_409", "Sản phẩm không còn khả dụng", HttpStatus.CONFLICT),
     ORDER_NOT_CANCELLABLE("ERR_ORDER_STATE_409", "Đơn hàng không thể hủy ở trạng thái hiện tại", HttpStatus.CONFLICT),
+    ORDER_STATUS_TRANSITION_INVALID("ERR_ORDER_TRANSITION_409", "Không thể chuyển trạng thái đơn hàng", HttpStatus.CONFLICT),
     PAYMENT_METHOD_NOT_SUPPORTED("ERR_PAYMENT_400", "Phương thức thanh toán chưa được hỗ trợ", HttpStatus.BAD_REQUEST),
     ORDER_NOT_PAYABLE("ERR_ORDER_PAY_409", "Đơn hàng không thể thanh toán ở trạng thái hiện tại", HttpStatus.CONFLICT),
     PAYMENT_GATEWAY_ERROR("ERR_PAYMENT_502", "Không kết nối được cổng thanh toán", HttpStatus.BAD_GATEWAY);

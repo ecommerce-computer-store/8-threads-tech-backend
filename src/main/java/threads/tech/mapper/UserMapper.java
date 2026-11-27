@@ -5,6 +5,11 @@ import threads.tech.dto.request.auth.RegisterRequest;
 import threads.tech.dto.request.user.UpdateProfileRequest;
 import threads.tech.dto.response.UserProfileResponse;
 import threads.tech.entity.User;
+import threads.tech.entity.Role;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @Mapper(
         componentModel = "spring",
@@ -18,11 +23,13 @@ public interface UserMapper {
     @Mapping(target = "receiveNewsletter", ignore = true)
     @Mapping(target = "defaultAddress", ignore = true)
     @Mapping(target = "latestOrder", ignore = true)
+    @Mapping(target = "roles", expression = "java(toRoleCodes(user.getRoles()))")
     UserProfileResponse toBasicResponse(User user);
 
     // Dùng cho UserProfileService: defaultAddress và latestOrder do service tự set
     @Mapping(target = "defaultAddress", ignore = true)
     @Mapping(target = "latestOrder", ignore = true)
+    @Mapping(target = "roles", expression = "java(toRoleCodes(user.getRoles()))")
     UserProfileResponse toProfileResponse(User user);
 
     // Đăng ký: passwordHash và roles do AuthService xử lý (cần PasswordEncoder, RoleRepository)
@@ -59,5 +66,14 @@ public interface UserMapper {
     @Named("normalizeEmail")
     default String normalizeEmail(String email) {
         return email == null ? null : email.trim().toLowerCase();
+    }
+
+    default List<String> toRoleCodes(Set<Role> roles) {
+        return roles.stream()
+                .map(Role::getCode)
+                .map(role -> role.toUpperCase(Locale.ROOT))
+                .map(role -> role.startsWith("ROLE_") ? role.substring(5) : role)
+                .sorted()
+                .toList();
     }
 }

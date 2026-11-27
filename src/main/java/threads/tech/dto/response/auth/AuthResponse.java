@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import threads.tech.dto.response.UserProfileResponse;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -19,4 +20,5 @@ public class AuthResponse {
     private String tokenType;
     private LocalDateTime expiresAt;
     private UserProfileResponse user;
+    private List<String> roles;
 }

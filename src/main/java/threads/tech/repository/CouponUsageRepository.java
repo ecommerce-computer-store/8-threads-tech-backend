@@ -6,4 +6,5 @@ import threads.tech.entity.CouponUsage;
 
 @Repository
 public interface CouponUsageRepository extends JpaRepository<CouponUsage, Long> {
+    boolean existsByCoupon_Id(Long couponId);
 }
