@@ -1,4 +1,3 @@
-
 package threads.tech.service.auth;
 
 import lombok.RequiredArgsConstructor;
@@ -24,6 +23,8 @@ import threads.tech.dto.request.auth.LoginRequest;
 import threads.tech.dto.request.auth.VerifyOtpRequest;
 import threads.tech.dto.response.auth.AuthResponse;
 import threads.tech.dto.request.auth.GoogleLoginRequest;
+import threads.tech.dto.request.auth.ChangePasswordRequest;
+import threads.tech.dto.request.auth.ResetPasswordRequest;
 
 import threads.tech.mapper.UserMapper;
 
@@ -54,6 +55,10 @@ public class AuthService {
     private final EmailService emailService;
     private final GoogleTokenVerifierService googleTokenVerifierService;
     private final UserMapper userMapper;
+
+    private static final String PURPOSE_REGISTER = "REGISTER";
+    private static final String PURPOSE_RESET = "RESET_PASSWORD";
+    private static final int RESEND_COOLDOWN_SECONDS = 60;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -105,7 +110,8 @@ public class AuthService {
     }
 
     // UC01: Xác thực email
-    @Transactional
+    // noRollbackFor: nhập sai OTP vẫn phải lưu số lần sai (attempts), không bị rollback
+    @Transactional(noRollbackFor = InvalidRequestException.class)
     public void verifyEmail(VerifyOtpRequest request) {
 
         if (!"REGISTER".equals(request.getPurpose())) {
@@ -363,8 +369,101 @@ public class AuthService {
         }
     }
 
-    // Tạo và gửi OTP
+    // ===================== UC04: QUÊN MẬT KHẨU =====================
+
+    /** Bước 1: gửi OTP đặt lại mật khẩu về email */
+    @Transactional
+    public void forgotPassword(String rawEmail) {
+        User user = findUserForReset(rawEmail);
+
+        // Chống spam: mỗi email chỉ được yêu cầu 1 lần / 60 giây
+        otpRepository
+                .findTopByUser_IdAndPurposeAndVerifiedAtIsNullOrderByCreatedAtDesc(user.getId(), PURPOSE_RESET)
+                .filter(last -> last.getCreatedAt() != null
+                        && last.getCreatedAt().isAfter(LocalDateTime.now().minusSeconds(RESEND_COOLDOWN_SECONDS)))
+                .ifPresent(last -> {
+                    throw new BusinessException(
+                            ErrorCode.INVALID_REQUEST,
+                            "Vui lòng đợi " + RESEND_COOLDOWN_SECONDS + " giây trước khi gửi lại mã"
+                    );
+                });
+
+        sendOtp(user, PURPOSE_RESET);
+    }
+
+    /** Bước 2: kiểm tra OTP để FE mở form mật khẩu mới. Chỉ kiểm tra, KHÔNG đánh dấu đã dùng. */
+    @Transactional(noRollbackFor = InvalidRequestException.class)
+    public void verifyResetOtp(String rawEmail, String inputOtp) {
+        User user = findUserForReset(rawEmail);
+        checkOtp(findOtp(user, PURPOSE_RESET), inputOtp);
+    }
+
+    /** Bước 3: kiểm tra OTP LẦN NỮA rồi mới đổi mật khẩu */
+    @Transactional(noRollbackFor = InvalidRequestException.class)
+    public void resetPassword(ResetPasswordRequest request) {
+        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+            throw new InvalidRequestException("Mật khẩu xác nhận không khớp");
+        }
+
+        User user = findUserForReset(request.getEmail());
+        EmailOtp otp = findOtp(user, PURPOSE_RESET);
+        checkOtp(otp, request.getOtp());
+
+        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+
+        // Vô hiệu hóa OTP đã dùng (findOtp chỉ lấy OTP có verifiedAt = null)
+        otp.setVerifiedAt(LocalDateTime.now());
+
+        // Ai đang đăng nhập bằng mật khẩu cũ (kể cả kẻ gian) đều bị đăng xuất
+        sessionRepository.revokeAllByUserId(user.getId(), LocalDateTime.now());
+    }
+
+    private User findUserForReset(String rawEmail) {
+        String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase();
+
+        User user = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Email không tồn tại trong hệ thống"));
+
+        if ("PENDING".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_NOT_ACTIVATED);
+        }
+
+        return user;
+    }
+
+    // ===================== UC07: ĐỔI MẬT KHẨU =====================
+
+    @Transactional
+    public void changePassword(String email, ChangePasswordRequest request) {
+        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+            throw new InvalidRequestException("Mật khẩu xác nhận không khớp");
+        }
+
+        User user = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản"));
+
+        // matches(mật khẩu gõ vào, hash trong DB): BCrypt tự lấy salt trong hash để so
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
+            throw new InvalidRequestException("Mật khẩu hiện tại không đúng");
+        }
+
+        if (passwordEncoder.matches(request.getNewPassword(), user.getPasswordHash())) {
+            throw new InvalidRequestException("Mật khẩu mới phải khác mật khẩu hiện tại");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+
+        // UC07 bước 8: hủy token. Thu hồi mọi phiên, FE đưa người dùng về trang đăng nhập
+        sessionRepository.revokeAllByUserId(user.getId(), LocalDateTime.now());
+    }
+
+    // Tạo và gửi OTP đăng ký
     private void sendOtp(User user) {
+        sendOtp(user, PURPOSE_REGISTER);
+    }
+
+    // Tạo và gửi OTP theo mục đích (REGISTER, RESET_PASSWORD)
+    private void sendOtp(User user, String purpose) {
 
         String otp = String.format(
                 "%06d",
@@ -374,7 +473,7 @@ public class AuthService {
         EmailOtp emailOtp = new EmailOtp();
 
         emailOtp.setUser(user);
-        emailOtp.setPurpose("REGISTER");
+        emailOtp.setPurpose(purpose);
         emailOtp.setOtpHash(passwordEncoder.encode(otp));
         emailOtp.setExpiresAt(
                 LocalDateTime.now().plusMinutes(5)
@@ -386,7 +485,7 @@ public class AuthService {
         emailService.sendOtp(
                 user.getEmail(),
                 otp,
-                "REGISTER"
+                purpose
         );
     }
 
