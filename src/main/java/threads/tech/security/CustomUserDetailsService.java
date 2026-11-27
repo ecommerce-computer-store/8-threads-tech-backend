@@ -36,7 +36,7 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .password(user.getPasswordHash())
                 .authorities(
                         user.getRoles().stream()
-                                .map(role -> role.getCode().toUpperCase(Locale.ROOT))
+                                .map(role -> role.resolveRoleCode().toUpperCase(Locale.ROOT))
                                 .map(role -> role.startsWith("ROLE_") ? role : "ROLE_" + role)
                                 .toArray(String[]::new)
                 )

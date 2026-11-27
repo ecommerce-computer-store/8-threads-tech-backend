@@ -20,4 +20,15 @@ public class Role extends CreatedAtEntity {
 
     @Column(nullable = false, length = 100)
     private String name;
+
+    /** Quy ước DB: role_id = 1 là CUSTOMER, role_id = 2 là ADMIN. */
+    public String resolveRoleCode() {
+        if (Long.valueOf(2L).equals(getId())) {
+            return "ADMIN";
+        }
+        if (Long.valueOf(1L).equals(getId())) {
+            return "CUSTOMER";
+        }
+        return code;
+    }
 }

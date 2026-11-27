@@ -69,8 +69,9 @@ public interface UserMapper {
     }
 
     default List<String> toRoleCodes(Set<Role> roles) {
+        if (roles == null) return List.of();
         return roles.stream()
-                .map(Role::getCode)
+                .map(Role::resolveRoleCode)
                 .map(role -> role.toUpperCase(Locale.ROOT))
                 .map(role -> role.startsWith("ROLE_") ? role.substring(5) : role)
                 .sorted()

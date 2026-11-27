@@ -86,4 +86,34 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     long countByStatus(String status);
 
     List<Order> findTop5ByOrderByCreatedAtDesc();
+
+    // ===== Quản lý khách hàng (Admin) =====
+    @Query("""
+        select o.user.id, count(o), sum(o.totalAmount), max(o.createdAt)
+        from Order o
+        where o.user.id in :userIds and o.status in :statuses
+        group by o.user.id
+        """)
+    List<Object[]> summarizeByUserIds(@Param("userIds") List<Long> userIds,
+                                      @Param("statuses") List<String> statuses);
+
+    @Query("""
+        select o.user.id, o.orderCode
+        from Order o
+        where o.user.id in :userIds
+        order by o.createdAt desc
+        """)
+    List<Object[]> findOrderCodesByUserIdsOrderByCreatedAtDesc(@Param("userIds") List<Long> userIds);
+
+    @Query("""
+        select o.user.id, count(o), sum(o.totalAmount)
+        from Order o
+        where o.user is not null
+          and o.status in :statuses
+          and not exists (
+              select r from o.user.roles r where r.id = 2 or upper(r.code) = 'ADMIN'
+          )
+        group by o.user.id
+        """)
+    List<Object[]> summarizeCustomerOrders(@Param("statuses") List<String> statuses);
 }

@@ -93,6 +93,7 @@ public class AuthService {
         }
 
         Role role = roleRepository.findByCode("CUSTOMER")
+                .or(() -> roleRepository.findById(1L))
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
                                 "Không tìm thấy quyền CUSTOMER"
@@ -559,7 +560,7 @@ public class AuthService {
 
     private List<String> getRoleCodes(User user) {
         return user.getRoles().stream()
-                .map(Role::getCode)
+                .map(Role::resolveRoleCode)
                 .map(role -> role.toUpperCase(Locale.ROOT))
                 .map(role -> role.startsWith("ROLE_") ? role.substring(5) : role)
                 .sorted()
