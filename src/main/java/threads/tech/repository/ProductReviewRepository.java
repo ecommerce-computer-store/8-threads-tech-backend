@@ -13,6 +13,8 @@ import java.util.List;
 
 public interface ProductReviewRepository extends JpaRepository<ProductReview, Long> {
 
+    boolean existsByOrderItem_Id(Long orderItemId);
+
     @Query("""
     select new threads.tech.dto.response.product.ProductDetailRows$RatingRow(r.rating, count(r))
     from ProductReview r
