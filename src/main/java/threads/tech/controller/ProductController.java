@@ -1,5 +1,6 @@
 package threads.tech.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -8,12 +9,16 @@ import threads.tech.common.api.ApiResponse;
 import threads.tech.common.api.PageResponse;
 import threads.tech.common.constant.PagingConstants;
 import threads.tech.dto.request.product.ProductRequest;
+import threads.tech.dto.request.product.CreateProductReviewRequest;
 import threads.tech.dto.response.product.ProductCardResponse;
 import threads.tech.dto.response.product.ProductDetailResponse;
 import threads.tech.dto.response.product.ProductResponse;
+import threads.tech.dto.response.product.ProductReviewResponse;
 import threads.tech.service.product.ProductDetailService;
 import threads.tech.service.product.ProductQueryService;
 import threads.tech.service.product.ProductService;
+import threads.tech.service.product.ProductReviewService;
+import org.springframework.security.core.Authentication;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -26,6 +31,7 @@ public class ProductController {
     private final ProductService productService;
     private final ProductQueryService productQueryService;
     private final ProductDetailService productDetailService;
+    private final ProductReviewService productReviewService;
 
     // GET: Lấy danh sách sản phẩm
 
@@ -91,11 +97,24 @@ public class ProductController {
     // MỚI - GET: "Xem thêm" đánh giá (page 1, 2, ...)
     @GetMapping("/{id}/reviews")
     public ResponseEntity<ApiResponse<ProductDetailResponse.ReviewBlock>> getReviews(
-            @PathVariable Long id,
-            @RequestParam(defaultValue = "1") int page) {
+            @PathVariable Long id,  
+            @RequestParam(defaultValue = "0") int page) {
 
         return ResponseEntity.ok(
                 ApiResponse.success(productDetailService.getReviews(id, page))
+        );
+    }
+
+    @PostMapping("/{id}/reviews")
+    public ResponseEntity<ApiResponse<ProductReviewResponse>> createReview(
+            Authentication authentication,
+            @PathVariable Long id,
+            @Valid @RequestBody CreateProductReviewRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                ApiResponse.success(
+                        "Đánh giá sản phẩm thành công",
+                        productReviewService.createReview(authentication.getName(), id, request)
+                )
         );
     }
 
