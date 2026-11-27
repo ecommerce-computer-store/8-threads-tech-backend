@@ -19,6 +19,7 @@ import threads.tech.service.product.ProductQueryService;
 import threads.tech.service.product.ProductService;
 import threads.tech.service.product.ProductReviewService;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -133,6 +134,7 @@ public class ProductController {
 
     // POST: Thêm sản phẩm
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<ProductResponse>> create(
             @RequestBody ProductRequest request) {
 
@@ -145,6 +147,7 @@ public class ProductController {
     }
 
     @PostMapping("/bulk")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<List<ProductResponse>>> createMany(
             @RequestBody List<ProductRequest> requests) {
 
@@ -160,6 +163,7 @@ public class ProductController {
 
     // PUT: Cập nhật sản phẩm
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<ProductResponse>> update(
             @PathVariable Long id,
             @RequestBody ProductRequest request) {
@@ -174,6 +178,7 @@ public class ProductController {
 
     // DELETE: Xóa sản phẩm
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> delete(
             @PathVariable Long id) {
 

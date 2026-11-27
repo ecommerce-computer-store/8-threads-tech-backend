@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.repository.query.Param;
 import threads.tech.dto.response.product.ProductCardRow;
 import threads.tech.entity.Product;
@@ -13,7 +14,7 @@ import threads.tech.entity.Product;
 import java.math.BigDecimal;
 import java.util.Optional;
 
-public interface ProductRepository extends JpaRepository<Product, Long> {
+public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpecificationExecutor<Product> {
 
     boolean existsBySlug(String slug);
 
@@ -332,6 +333,21 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     );
 
     long countByStatus(String status);
+
+    @Query("select count(p.id) from Product p where " +
+            "(select coalesce(sum(v.stockQuantity), 0) from ProductVariant v " +
+            "where v.product = p and v.status = 'ACTIVE') > 5")
+    long countProductsInStock();
+
+    @Query("select count(p.id) from Product p where " +
+            "(select coalesce(sum(v.stockQuantity), 0) from ProductVariant v " +
+            "where v.product = p and v.status = 'ACTIVE') between 1 and 5")
+    long countProductsLowStock();
+
+    @Query("select count(p.id) from Product p where " +
+            "(select coalesce(sum(v.stockQuantity), 0) from ProductVariant v " +
+            "where v.product = p and v.status = 'ACTIVE') = 0")
+    long countProductsOutOfStock();
 
     @EntityGraph(attributePaths = {"category", "brand"})
     Optional<Product> findBySlugAndStatus(String slug, String status);
