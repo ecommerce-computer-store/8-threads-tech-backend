@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import threads.tech.dto.response.admin.OrderSummaryRow;
 import threads.tech.entity.Order;
 
 import java.time.LocalDateTime;
@@ -60,4 +61,29 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
             @Param("cutoff") LocalDateTime cutoff,
             Pageable pageable
     );
+
+    // ===== Dashboard =====
+    @Query("""
+        select new threads.tech.dto.response.admin.OrderSummaryRow(count(o), sum(o.totalAmount))
+        from Order o
+        where o.status in :statuses and o.createdAt >= :from and o.createdAt < :to
+        """)
+    OrderSummaryRow summarize(@Param("statuses") List<String> statuses,
+                              @Param("from") LocalDateTime from,
+                              @Param("to") LocalDateTime to);
+
+    /** Native SQL vì cần DATE() để gom theo ngày. Trả về [ngày, doanh thu, số đơn] */
+    @Query(value = """
+        SELECT DATE(o.created_at), SUM(o.total_amount), COUNT(*)
+        FROM orders o
+        WHERE o.status IN (:statuses) AND o.created_at >= :from AND o.created_at < :to
+        GROUP BY DATE(o.created_at)
+        """, nativeQuery = true)
+    List<Object[]> dailyRevenue(@Param("statuses") List<String> statuses,
+                                @Param("from") LocalDateTime from,
+                                @Param("to") LocalDateTime to);
+
+    long countByStatus(String status);
+
+    List<Order> findTop5ByOrderByCreatedAtDesc();
 }

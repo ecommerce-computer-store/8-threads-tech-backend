@@ -37,4 +37,6 @@ public interface ProductVariantRepository
         order by v.price asc, v.id asc
         """)
     List<VariantRow> findVariantRows(@Param("ids") List<Long> ids);
+
+    long countByStatusAndStockQuantityLessThan(String status, Integer threshold);
 }
