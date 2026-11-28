@@ -29,7 +29,7 @@ public class UserAddress extends AuditableEntity {
     @Column(nullable = false, length = 120)
     private String province;
 
-    @Column(nullable = false, length = 120)
+    @Column(length = 120)
     private String district;
 
     @Column(nullable = false, length = 120)
@@ -40,4 +40,10 @@ public class UserAddress extends AuditableEntity {
 
     @Column(name = "is_default", nullable = false)
     private Boolean isDefault;
+
+    @Column(name = "province_code", length = 2)
+    private String provinceCode;
+
+    @Column(name = "ward_code", length = 5)
+    private String wardCode;
 }

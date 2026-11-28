@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import threads.tech.dto.request.user.UpdateProfileRequest;
 import threads.tech.dto.request.user.UserAddressRequest;
+import threads.tech.dto.response.location.ResolvedLocation;
 import threads.tech.dto.response.user.UserAddressResponse;
 import threads.tech.dto.response.UserProfileResponse;
 import threads.tech.dto.response.user.UserOrderResponse;
@@ -30,6 +31,8 @@ public class UserProfileService {
     private final UserAddressRepository addressRepository;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
+
+    private final LocationService locationService;
 
     private final UserMapper userMapper;
     private final UserAddressMapper addressMapper;
@@ -105,6 +108,7 @@ public class UserProfileService {
         }
 
         UserAddress address = addressMapper.toEntity(request);
+        applyLocation(address, request);
         address.setUser(user);
         address.setIsDefault(shouldBeDefault);
 
@@ -127,6 +131,7 @@ public class UserProfileService {
         }
 
         addressMapper.updateEntity(request, address);
+        applyLocation(address, request);
 
         address = addressRepository.save(address);
         return addressMapper.toResponse(address);
@@ -202,5 +207,15 @@ public class UserProfileService {
     private UserOrderResponse toOrderResponse(Order order) {
         List<OrderItem> items = orderItemRepository.findByOrder_Id(order.getId());
         return orderMapper.toResponse(order, items);
+    }
+
+    /** Tra mã tỉnh/xã, kiểm tra xã thuộc tỉnh, rồi lưu cả mã lẫn tên. Địa giới mới không có quận/huyện. */
+    private void applyLocation(UserAddress address, UserAddressRequest request) {
+        ResolvedLocation loc = locationService.resolve(request.getProvinceCode(), request.getWardCode());
+        address.setProvinceCode(loc.provinceCode());
+        address.setProvince(loc.provinceName());
+        address.setWardCode(loc.wardCode());
+        address.setWard(loc.wardName());
+        address.setDistrict(null);
     }
 }

@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import threads.tech.common.api.PageResponse;
 import threads.tech.dto.request.order.CreateOrderRequest;
+import threads.tech.dto.response.location.ResolvedLocation;
 import threads.tech.dto.response.order.AdminOrderListItemResponse;
 import threads.tech.dto.response.order.OrderItemResponse;
 import threads.tech.dto.response.order.OrderResponse;
@@ -25,6 +26,7 @@ import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
 import threads.tech.exception.ResourceNotFoundException;
 import threads.tech.repository.*;
+import threads.tech.service.LocationService;
 import threads.tech.service.coupon.CouponService;
 import threads.tech.service.payment.PaymentMethods;
 import threads.tech.service.payment.PaymentService;
@@ -78,6 +80,7 @@ public class OrderService {
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentService paymentService;
     private final CouponService couponService;
+    private final LocationService locationService;
 
     @Value("${payment.deadline-minutes:15}")
     private int paymentDeadlineMinutes;
@@ -251,6 +254,9 @@ public class OrderService {
 
         boolean onlinePayment = PaymentMethods.isOnline(paymentMethod);
 
+        // Địa chỉ giao: tra tên từ mã, xã phải thuộc tỉnh
+        ResolvedLocation location = locationService.resolve(request.getProvinceCode(), request.getWardCode());
+
         // 7. Tạo đơn
         Order order = Order.builder()
                 .orderCode("ORD-" + UUID.randomUUID()
@@ -270,9 +276,11 @@ public class OrderService {
                 .customerName(request.getCustomerName().trim())
                 .customerEmail(request.getCustomerEmail().trim())
                 .customerPhone(request.getCustomerPhone().trim())
-                .province(request.getProvince().trim())
-                .district(request.getDistrict().trim())
-                .ward(request.getWard().trim())
+                .provinceCode(location.provinceCode())
+                .province(location.provinceName())
+                .wardCode(location.wardCode())
+                .ward(location.wardName())
+                .district(null)
                 .addressLine(request.getAddressLine().trim())
                 .subtotalAmount(subtotal)
                 .discountAmount(discount)
@@ -767,12 +775,10 @@ public class OrderService {
                         .build())
                 .toList();
 
-        String deliveryAddress = String.join(", ",
-                order.getAddressLine(),
-                order.getWard(),
-                order.getDistrict(),
-                order.getProvince()
-        );
+        String deliveryAddress = java.util.stream.Stream.of(
+                        order.getAddressLine(), order.getWard(), order.getDistrict(), order.getProvince())
+                .filter(s -> s != null && !s.isBlank())
+                .collect(Collectors.joining(", "));
 
         return OrderResponse.builder()
                 .id(order.getId())

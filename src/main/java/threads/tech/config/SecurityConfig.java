@@ -68,6 +68,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/payments/methods").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/payments/vnpay/ipn").permitAll()   // cổng gọi, bảo vệ bằng chữ ký
                         .requestMatchers(HttpMethod.POST, "/api/payments/momo/ipn").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/locations/**").permitAll()
 
                         // 2. Chỉ ADMIN
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
