@@ -50,7 +50,7 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
 
-                        // Không cần đăng nhập
+                        // 1. Công khai (Guest)
                         .requestMatchers(
                                 "/api/auth/register",
                                 "/api/auth/verify-email",
@@ -63,23 +63,39 @@ public class SecurityConfig {
                                 "/api/auth/reset-password",
                                 "/api/auth/verify-reset-otp"
                         ).permitAll()
-
-                        .requestMatchers("/api/chat").permitAll()
-                        .requestMatchers("/api/chat/stream").permitAll()
-
-                        // Category không cần đăng nhập
-                        .requestMatchers("/api/categories/**").permitAll()
-                        .requestMatchers("/api/products/**").permitAll()
+                        .requestMatchers("/api/chat", "/api/chat/stream").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/categories/**", "/api/products/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/payments/methods").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/payments/vnpay/ipn").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/payments/vnpay/ipn").permitAll()   // cổng gọi, bảo vệ bằng chữ ký
                         .requestMatchers(HttpMethod.POST, "/api/payments/momo/ipn").permitAll()
 
-                        // Chức năng Admin
+                        // 2. Chỉ ADMIN
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/categories/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/categories/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/categories/**").hasRole("ADMIN")
 
-                        .requestMatchers("/api/cart/**").authenticated()
+                        // 3. Chỉ CUSTOMER (đứng TRƯỚC luật ghi sản phẩm vì /api/products/*/reviews cũng là POST)
+                        .requestMatchers(HttpMethod.POST, "/api/products/*/reviews").hasRole("CUSTOMER")
+                        .requestMatchers(
+                                "/api/cart/**",
+                                "/api/orders/**",
+                                "/api/payments/**",
+                                "/api/users/addresses/**",
+                                "/api/users/orders/**",
+                                "/api/shipping-methods/**"
+                        ).hasRole("CUSTOMER")
 
-                        // Các API còn lại phải đăng nhập
+                        // 4. Ghi sản phẩm: ADMIN
+                        .requestMatchers(HttpMethod.POST, "/api/products/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/products/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasRole("ADMIN")
+
+                        // 5. Dùng chung Customer + Admin
+                        .requestMatchers("/api/users/me", "/api/auth/change-password")
+                        .hasAnyRole("CUSTOMER", "ADMIN")
+
+                        // 6. Còn lại: phải đăng nhập
                         .anyRequest().authenticated()
                 )
 
