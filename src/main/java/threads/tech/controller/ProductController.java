@@ -18,6 +18,7 @@ import threads.tech.service.product.ProductDetailService;
 import threads.tech.service.product.ProductQueryService;
 import threads.tech.service.product.ProductService;
 import threads.tech.service.product.ProductReviewService;
+import threads.tech.service.product.ProductSematicSearchService;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.access.prepost.PreAuthorize;
 
@@ -33,6 +34,7 @@ public class ProductController {
     private final ProductQueryService productQueryService;
     private final ProductDetailService productDetailService;
     private final ProductReviewService productReviewService;
+    private final ProductSematicSearchService productSematicSearchService;
 
     // GET: Lấy danh sách sản phẩm
 
@@ -93,6 +95,16 @@ public class ProductController {
         return ResponseEntity.ok(
                 ApiResponse.success(productDetailService.getBySlug(slug))
         );
+    }
+
+    /** Semantic product search backed by the configured VectorStore. */
+    @GetMapping("/semantic-search")
+    public ResponseEntity<ApiResponse<List<ProductCardResponse>>> semanticSearch(
+            @RequestParam String query,
+            @RequestParam(required = false) BigDecimal maxPrice) {
+        List<ProductCardResponse> results = productSematicSearchService
+                .searchForApi(query, maxPrice);
+        return ResponseEntity.ok(ApiResponse.success("Tìm kiếm ngữ nghĩa thành công", results));
     }
 
     // MỚI - GET: "Xem thêm" đánh giá (page 1, 2, ...)
