@@ -6,6 +6,7 @@ import threads.tech.entity.Order;
 import threads.tech.entity.OrderItem;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Mapper(
         componentModel = "spring",
@@ -41,13 +42,10 @@ public interface OrderMapper {
     // ===== Helper =====
 
     default String formatDeliveryAddress(Order order) {
-        return String.format(
-                "%s, %s, %s, %s",
-                order.getAddressLine(),
-                order.getWard(),
-                order.getDistrict(),
-                order.getProvince()
-        );
+        return java.util.stream.Stream.of(
+                        order.getAddressLine(), order.getWard(), order.getDistrict(), order.getProvince())
+                .filter(s -> s != null && !s.isBlank())
+                .collect(Collectors.joining(", "));
     }
 
     @Named("orderStatusLabel")

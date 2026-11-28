@@ -20,4 +20,6 @@ public class UserAddressResponse {
     private String addressLine;
     private String fullAddress;
     private Boolean isDefault;
+    private String provinceCode;
+    private String wardCode;
 }

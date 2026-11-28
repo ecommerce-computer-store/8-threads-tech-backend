@@ -57,7 +57,7 @@ public class Order extends AuditableEntity {
     @Column(nullable = false, length = 120)
     private String province;
 
-    @Column(nullable = false, length = 120)
+    @Column(length = 120)
     private String district;
 
     @Column(nullable = false, length = 120)
@@ -65,6 +65,12 @@ public class Order extends AuditableEntity {
 
     @Column(name = "address_line", nullable = false, length = 255)
     private String addressLine;
+
+    @Column(name = "province_code", length = 2)
+    private String provinceCode;
+
+    @Column(name = "ward_code", length = 5)
+    private String wardCode;
 
     @Column(name = "subtotal_amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal subtotalAmount;

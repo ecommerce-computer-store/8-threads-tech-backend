@@ -79,9 +79,11 @@ public class OrderEmailListener {
                 + ". Đơn hàng đang chờ 8Threads xác nhận."
                 : "Đơn hàng của bạn đã được tiếp nhận. Bạn thanh toán khi nhận hàng (COD).";
 
-        String address = String.join(", ",
-                esc(order.getAddressLine()), esc(order.getWard()),
-                esc(order.getDistrict()), esc(order.getProvince()));
+        String address = java.util.stream.Stream.of(
+                        order.getAddressLine(), order.getWard(), order.getDistrict(), order.getProvince())
+                .filter(s -> s != null && !s.isBlank())
+                .map(OrderEmailListener::esc)
+                .collect(java.util.stream.Collectors.joining(", "));
 
         return """
                 <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">

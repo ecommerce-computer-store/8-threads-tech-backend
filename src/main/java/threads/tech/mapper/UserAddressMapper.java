@@ -24,23 +24,24 @@ public interface UserAddressMapper {
     UserProfileResponse.DefaultAddressSummary toDefaultAddressSummary(UserAddress address);
 
     // Request DTO -> Entity
-    // user và isDefault do service set (cần user đăng nhập và logic địa chỉ mặc định)
+    // user, isDefault và các field tỉnh/xã do service set (tỉnh/xã phải tra mã trong DB)
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "user", ignore = true)
     @Mapping(target = "isDefault", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "province", ignore = true)
+    @Mapping(target = "provinceCode", ignore = true)
+    @Mapping(target = "ward", ignore = true)
+    @Mapping(target = "wardCode", ignore = true)
+    @Mapping(target = "district", ignore = true)
     @Mapping(target = "receiverName", qualifiedByName = "trim")
     @Mapping(target = "receiverPhone", qualifiedByName = "trim")
     @Mapping(target = "addressLine", qualifiedByName = "trim")
     @Mapping(target = "addressType", qualifiedByName = "addressTypeOrDefault")
-    @Mapping(target = "province", qualifiedByName = "trimOrEmpty")
-    @Mapping(target = "district", qualifiedByName = "trimOrEmpty")
-    @Mapping(target = "ward", qualifiedByName = "trimOrEmpty")
     UserAddress toEntity(UserAddressRequest request);
 
-    // Cập nhật Entity từ Request DTO
-    // Field nào null trong request thì giữ nguyên giá trị cũ; isDefault do service xử lý riêng
+    // Cập nhật Entity từ Request DTO (field null giữ nguyên). Tỉnh/xã do service xử lý.
     @BeanMapping(
             ignoreByDefault = true,
             nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE
@@ -49,13 +50,11 @@ public interface UserAddressMapper {
     @Mapping(target = "receiverPhone", source = "receiverPhone", qualifiedByName = "trim")
     @Mapping(target = "addressLine", source = "addressLine", qualifiedByName = "trim")
     @Mapping(target = "addressType", source = "addressType", qualifiedByName = "trim")
-    @Mapping(target = "province", source = "province", qualifiedByName = "trim")
-    @Mapping(target = "district", source = "district", qualifiedByName = "trim")
-    @Mapping(target = "ward", source = "ward", qualifiedByName = "trim")
     void updateEntity(UserAddressRequest request, @MappingTarget UserAddress address);
 
     // ===== Helper =====
 
+    /** "12 Nguyễn Huệ, Phường Sài Gòn, Thành phố Hồ Chí Minh" (bỏ qua phần trống, gồm cả quận/huyện của địa chỉ cũ) */
     default String formatFullAddress(UserAddress address) {
         return Stream.of(
                         address.getAddressLine(),
@@ -71,11 +70,6 @@ public interface UserAddressMapper {
     @Named("trim")
     default String trim(String value) {
         return value == null ? null : value.trim();
-    }
-
-    @Named("trimOrEmpty")
-    default String trimOrEmpty(String value) {
-        return value == null ? "" : value.trim();
     }
 
     @Named("addressTypeOrDefault")

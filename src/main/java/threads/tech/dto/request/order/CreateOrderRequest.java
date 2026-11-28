@@ -24,9 +24,6 @@ public class CreateOrderRequest {
     @Size(max = 50, message = "Mỗi đơn hàng tối đa 50 dòng sản phẩm")
     private List<@NotNull Long> cartItemIds;
 
-    @Size(max = 50, message = "Mã khuyến mãi tối đa 50 ký tự")
-    private String couponCode;
-
     /** Mua ngay: một biến thể, không đi qua giỏ hàng. */
     @Valid
     private BuyNowItem buyNow;
@@ -52,17 +49,14 @@ public class CreateOrderRequest {
     @Pattern(regexp = "^[0-9+()\\-\\s.]{8,20}$", message = "Số điện thoại không hợp lệ")
     private String customerPhone;
 
-    @NotBlank(message = "Tỉnh/thành phố không được để trống")
-    @Size(max = 120)
-    private String province;
+    /** Mã tỉnh sau sáp nhập. Tên tỉnh/xã do BE tra từ DB, FE không gửi tên. */
+    @NotBlank(message = "Vui lòng chọn tỉnh/thành phố")
+    @Size(max = 2)
+    private String provinceCode;
 
-    @NotBlank(message = "Quận/huyện không được để trống")
-    @Size(max = 120)
-    private String district;
-
-    @NotBlank(message = "Phường/xã không được để trống")
-    @Size(max = 120)
-    private String ward;
+    @NotBlank(message = "Vui lòng chọn phường/xã")
+    @Size(max = 5)
+    private String wardCode;
 
     @NotBlank(message = "Địa chỉ không được để trống")
     @Size(max = 255, message = "Địa chỉ tối đa 255 ký tự")
@@ -70,6 +64,9 @@ public class CreateOrderRequest {
 
     @Size(max = 1000, message = "Ghi chú tối đa 1000 ký tự")
     private String customerNote;
+
+    @Size(max = 50, message = "Mã khuyến mãi tối đa 50 ký tự")
+    private String couponCode;
 
     @Getter
     @Setter
