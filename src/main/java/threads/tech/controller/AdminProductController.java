@@ -13,18 +13,30 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import threads.tech.common.api.ApiResponse;
 import threads.tech.dto.request.product.ProductRequest;
 import threads.tech.dto.response.product.AdminProductOptionsResponse;
 import threads.tech.dto.response.product.AdminProductPageResponse;
+import threads.tech.dto.response.product.ProductImageUploadResponse;
 import threads.tech.dto.response.product.ProductResponse;
 import threads.tech.service.product.AdminProductService;
+import threads.tech.service.product.ProductImageUploadService;
 
 @RestController
 @RequestMapping("/api/admin/products")
 @RequiredArgsConstructor
 public class AdminProductController {
     private final AdminProductService adminProductService;
+    private final ProductImageUploadService productImageUploadService;
+
+    @PostMapping("/images")
+    public ResponseEntity<ApiResponse<ProductImageUploadResponse>> uploadProductImage(
+            @RequestParam(value = "file", required = false) MultipartFile file) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Tải ảnh sản phẩm lên Cloudinary thành công",
+                productImageUploadService.upload(file)));
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<AdminProductPageResponse>> getProducts(

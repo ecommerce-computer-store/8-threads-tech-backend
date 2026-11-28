@@ -19,6 +19,7 @@ Gửi JWT của tài khoản ADMIN trong header `Authorization: Bearer <token>`.
 | GET | `/api/admin/products` | Danh sách, tìm kiếm, lọc, phân trang và thống kê |
 | GET | `/api/admin/products/options` | Danh mục và thương hiệu đang hoạt động |
 | GET | `/api/admin/products/{id}` | Chi tiết sản phẩm phục vụ biểu mẫu sửa |
+| POST | `/api/admin/products/images` | Tải một ảnh sản phẩm lên Cloudinary |
 | POST | `/api/admin/products` | Tạo sản phẩm kèm phiên bản và ảnh |
 | PUT | `/api/admin/products/{id}` | Cập nhật thông tin, đồng bộ phiên bản/ảnh |
 | DELETE | `/api/admin/products/{id}` | Xóa sản phẩm |
@@ -76,6 +77,47 @@ Tham số `status`: `ACTIVE`, `INACTIVE`. `stockStatus`: `IN_STOCK`, `LOW_STOCK`
 
 Khi cập nhật, gửi `variants` hoặc `images` để thay thế toàn bộ danh sách tương ứng; bỏ hẳn thuộc tính để giữ nguyên danh sách hiện tại. Phiên bản hiện có phải gửi `id`; phiên bản mới không gửi `id`. Ảnh có thể liên kết phiên bản hiện có bằng `variantId` hoặc phiên bản mới bằng `variantSku`. URL ảnh phải được frontend tải lên dịch vụ lưu trữ trước khi gửi API.
 
+## Tải ảnh sản phẩm lên Cloudinary
+
+Backend đọc cấu hình Cloudinary từ `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` và `CLOUDINARY_API_SECRET` (biến môi trường hoặc các khóa cùng tên trong `application.properties`). Cần cấu hình đủ cả ba giá trị rồi khởi động lại backend; không đưa API secret vào frontend hoặc commit lên source control. Ảnh tối đa 10 MB, chỉ nhận JPEG, PNG và WebP.
+
+Frontend tải ảnh lên trước khi gọi API tạo/cập nhật sản phẩm:
+
+```http
+POST /api/admin/products/images
+Authorization: Bearer <admin-jwt>
+Content-Type: multipart/form-data
+```
+
+Tên field multipart là `file`. Ví dụ dùng `FormData`:
+
+```javascript
+const formData = new FormData();
+formData.append("file", selectedFile);
+
+const response = await fetch(`${API_BASE_URL}/api/admin/products/images`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${accessToken}` },
+  body: formData,
+});
+const result = await response.json();
+```
+
+Không tự đặt header `Content-Type` khi gửi `FormData`; trình duyệt phải thêm multipart boundary. Thành công trả HTTP 200 theo envelope chung, với `data.imageUrl` là URL HTTPS và `data.publicId` là mã ảnh Cloudinary:
+
+```json
+{
+  "success": true,
+  "message": "Tải ảnh sản phẩm lên Cloudinary thành công",
+  "data": {
+    "imageUrl": "https://res.cloudinary.com/<cloud>/image/upload/v.../products/<image>.jpg",
+    "publicId": "products/<image>"
+  }
+}
+```
+
+Đưa cả hai trường này vào mảng `images` của payload tạo/cập nhật, cùng `isPrimary`, `sortOrder` và liên kết phiên bản nếu cần. Khi sửa sản phẩm, `GET /api/admin/products/{id}` trả cả `publicId` cho từng ảnh hiện tại để frontend giữ lại ảnh không đổi; nếu gửi `images`, danh sách được thay thế toàn bộ, còn nếu bỏ trường này thì ảnh hiện tại được giữ nguyên. Upload lỗi trả envelope lỗi với HTTP 400 (file không hợp lệ/quá lớn), 502 (Cloudinary từ chối hoặc lỗi kết nối) hoặc 503 (chưa cấu hình Cloudinary). API upload yêu cầu JWT ADMIN.
+
 ## Ví dụ dữ liệu trả về
 
 Danh sách dùng envelope chung `{ "success", "message", "data" }`. `data` có dạng:
@@ -120,7 +162,7 @@ Danh sách dùng envelope chung `{ "success", "message", "data" }`. `data` có d
 }
 ```
 
-`GET /api/admin/products/{id}`, `POST` và `PUT` trả về `ProductResponse`: ngoài các trường cơ bản còn có `specifications`, `variants` (bao gồm `attributes`, giá, tồn kho, trạng thái) và `images` (id, URL, ảnh chính, thứ tự). `GET /api/admin/products/options` trả `data.categories` và `data.brands`, mỗi phần tử có `id`, `name`, `status`.
+`GET /api/admin/products/{id}`, `POST` và `PUT` trả về `ProductResponse`: ngoài các trường cơ bản còn có `specifications`, `variants` (bao gồm `attributes`, giá, tồn kho, trạng thái) và `images` (id, URL, `publicId`, ảnh chính, thứ tự). `GET /api/admin/products/options` trả `data.categories` và `data.brands`, mỗi phần tử có `id`, `name`, `status`.
 
 ## Kiểm tra và lưu ý
 

@@ -28,7 +28,9 @@ public enum ErrorCode {
     ORDER_STATUS_TRANSITION_INVALID("ERR_ORDER_TRANSITION_409", "Không thể chuyển trạng thái đơn hàng", HttpStatus.CONFLICT),
     PAYMENT_METHOD_NOT_SUPPORTED("ERR_PAYMENT_400", "Phương thức thanh toán chưa được hỗ trợ", HttpStatus.BAD_REQUEST),
     ORDER_NOT_PAYABLE("ERR_ORDER_PAY_409", "Đơn hàng không thể thanh toán ở trạng thái hiện tại", HttpStatus.CONFLICT),
-    PAYMENT_GATEWAY_ERROR("ERR_PAYMENT_502", "Không kết nối được cổng thanh toán", HttpStatus.BAD_GATEWAY);
+    PAYMENT_GATEWAY_ERROR("ERR_PAYMENT_502", "Không kết nối được cổng thanh toán", HttpStatus.BAD_GATEWAY),
+    IMAGE_UPLOAD_NOT_CONFIGURED("ERR_IMAGE_UPLOAD_503", "Dịch vụ tải ảnh chưa được cấu hình", HttpStatus.SERVICE_UNAVAILABLE),
+    IMAGE_UPLOAD_FAILED("ERR_IMAGE_UPLOAD_502", "Không thể tải ảnh lên dịch vụ lưu trữ", HttpStatus.BAD_GATEWAY);
 
     private final String code;
     private final String message;
