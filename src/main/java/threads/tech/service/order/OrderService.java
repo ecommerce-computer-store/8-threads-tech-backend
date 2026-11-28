@@ -25,6 +25,7 @@ import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
 import threads.tech.exception.ResourceNotFoundException;
 import threads.tech.repository.*;
+import threads.tech.service.coupon.CouponService;
 import threads.tech.service.payment.PaymentMethods;
 import threads.tech.service.payment.PaymentService;
 
@@ -76,6 +77,7 @@ public class OrderService {
 
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentService paymentService;
+    private final CouponService couponService;
 
     @Value("${payment.deadline-minutes:15}")
     private int paymentDeadlineMinutes;
@@ -89,40 +91,54 @@ public class OrderService {
             String email,
             CreateOrderRequest request
     ) {
-        // 1. Kiểm tra danh sách sản phẩm và phương thức thanh toán
+        // 1. Nguồn sản phẩm: giỏ hàng HOẶC mua ngay (đúng một trong hai)
         List<Long> cartItemIds = request.getCartItemIds();
+        boolean fromCart = cartItemIds != null && !cartItemIds.isEmpty();
+        boolean buyNow = request.getBuyNow() != null;
 
-        if (cartItemIds == null || cartItemIds.isEmpty()) {
+        if (fromCart == buyNow) {
             throw new IllegalArgumentException(
-                    "Vui lòng chọn ít nhất một sản phẩm"
-            );
+                    "Vui lòng chọn sản phẩm từ giỏ hàng hoặc mua ngay một sản phẩm");
         }
 
-        if (new HashSet<>(cartItemIds).size() != cartItemIds.size()) {
-            throw new IllegalArgumentException(
-                    "Danh sách sản phẩm bị trùng"
-            );
+        if (fromCart && new HashSet<>(cartItemIds).size() != cartItemIds.size()) {
+            throw new IllegalArgumentException("Danh sách sản phẩm bị trùng");
         }
 
         String paymentMethod = normalizePaymentMethod(request.getPaymentMethod());
 
-        // 2. Người dùng và giỏ hàng
+        // 2. Người dùng
         User user = getUser(email);
 
-        Cart cart = cartRepository.findByUser(user)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Giỏ hàng không tồn tại"));
+        // 3. Chuẩn hóa về danh sách dòng đặt hàng
+        List<CartItem> cartItems = List.of();   // chỉ có khi đặt từ giỏ
+        List<OrderLine> lines;
 
-        // 3. Lấy đúng các dòng giỏ được chọn và khóa dòng
-        List<CartItem> cartItems =
-                cartItemRepository.findSelectedItemsForUpdate(cartItemIds, cart);
+        if (buyNow) {
+            lines = List.of(new OrderLine(
+                    request.getBuyNow().getProductVariantId(),
+                    request.getBuyNow().getQuantity(),
+                    null));
+        } else {
+            Cart cart = cartRepository.findByUser(user)
+                    .orElseThrow(() -> new IllegalArgumentException("Giỏ hàng không tồn tại"));
 
-        if (cartItems.size() != cartItemIds.size()) {
-            throw new BusinessException(
-                    ErrorCode.ITEM_UNAVAILABLE,
-                    "Một số sản phẩm không còn trong giỏ hàng của bạn. "
-                            + "Vui lòng tải lại giỏ hàng."
-            );
+            cartItems = cartItemRepository.findSelectedItemsForUpdate(cartItemIds, cart);
+
+            if (cartItems.size() != cartItemIds.size()) {
+                throw new BusinessException(
+                        ErrorCode.ITEM_UNAVAILABLE,
+                        "Một số sản phẩm không còn trong giỏ hàng của bạn. "
+                                + "Vui lòng tải lại giỏ hàng."
+                );
+            }
+
+            lines = cartItems.stream()
+                    .map(ci -> new OrderLine(
+                            ci.getProductVariant().getId(),
+                            ci.getQuantity(),
+                            ci.getSelectedOptions()))
+                    .toList();
         }
 
         // 4. Phương thức vận chuyển
@@ -141,24 +157,18 @@ public class OrderService {
             throw new IllegalArgumentException("Phí vận chuyển không hợp lệ");
         }
 
-        // 5. Khóa biến thể theo thứ tự id tăng dần để hai đơn đồng thời
-        //    chứa cùng các biến thể không khóa chéo nhau (deadlock)
-        List<CartItem> ordered = new ArrayList<>(cartItems);
-        ordered.sort(Comparator.comparing(
-                (CartItem item) -> item.getProductVariant().getId()
-        ));
+        List<OrderLine> ordered = new ArrayList<>(lines);
+        ordered.sort(Comparator.comparing(OrderLine::variantId));
 
         BigDecimal subtotal = BigDecimal.ZERO;
         List<OrderItem> orderItems = new ArrayList<>();
         boolean stockBoundaryChanged = false;
 
-        for (CartItem cartItem : ordered) {
+        for (OrderLine line : ordered) {
 
             ProductVariant variant =
-                    productVariantRepository.findByIdForUpdate(
-                            cartItem.getProductVariant().getId()
-                    ).orElseThrow(() ->
-                            new BusinessException(
+                    productVariantRepository.findByIdForUpdate(line.variantId())
+                            .orElseThrow(() -> new BusinessException(
                                     ErrorCode.ITEM_UNAVAILABLE,
                                     "Phiên bản sản phẩm không còn tồn tại"
                             ));
@@ -173,7 +183,7 @@ public class OrderService {
                 );
             }
 
-            Integer quantity = cartItem.getQuantity();
+            Integer quantity = line.quantity();
 
             if (quantity == null || quantity <= 0) {
                 throw new IllegalArgumentException(
@@ -221,7 +231,7 @@ public class OrderService {
                     .productName(product.getName())
                     .productSku(variant.getSku())
                     .productImageUrl(findItemImageUrl(product.getId(), variant.getId()))
-                    .selectedOptions(cartItem.getSelectedOptions())
+                    .selectedOptions(line.selectedOptions())
                     .unitPrice(unitPrice)
                     .quantity(quantity)
                     .lineTotal(lineTotal)
@@ -229,7 +239,14 @@ public class OrderService {
         }
 
         // 6. Tổng tiền (giảm giá chưa hỗ trợ)
+        // Mã khuyến mãi: kiểm tra lại với tạm tính do BE tự tính, khóa dòng coupon
+        Coupon coupon = null;
         BigDecimal discount = BigDecimal.ZERO;
+
+        if (request.getCouponCode() != null && !request.getCouponCode().isBlank()) {
+            coupon = couponService.lockAndValidate(request.getCouponCode(), user, subtotal);
+            discount = CouponService.calculateDiscount(coupon, subtotal);
+        }
         BigDecimal total = subtotal.subtract(discount).add(shippingFee);
 
         boolean onlinePayment = PaymentMethods.isOnline(paymentMethod);
@@ -240,7 +257,7 @@ public class OrderService {
                         .toString().replace("-", "").substring(0, 20)
                         .toUpperCase())
                 .user(user)
-                .sourceType("CART")
+                .sourceType(buyNow ? "BUY_NOW" : "CART")
                 .status(onlinePayment ? STATUS_PENDING_PAYMENT : STATUS_PENDING)
                 .paymentMethod(paymentMethod)
                 .paymentStatus("UNPAID")
@@ -259,6 +276,8 @@ public class OrderService {
                 .addressLine(request.getAddressLine().trim())
                 .subtotalAmount(subtotal)
                 .discountAmount(discount)
+                .coupon(coupon)
+                .couponCode(coupon != null ? coupon.getCode() : null)
                 .shippingFee(shippingFee)
                 .totalAmount(total)
                 .customerNote(blankToNull(request.getCustomerNote()))
@@ -271,9 +290,14 @@ public class OrderService {
         }
 
         orderItemRepository.saveAll(orderItems);
+        if (coupon != null) {
+            couponService.recordUsage(coupon, user, savedOrder, discount);
+        }
 
         // 8. Chỉ xóa các dòng giỏ đã đặt thành công
-        cartItemRepository.deleteAll(cartItems);
+        if (!cartItems.isEmpty()) {
+            cartItemRepository.deleteAll(cartItems); // mua ngay: không đụng giỏ
+        }
 
         // 9. Lịch sử trạng thái
         recordHistory(
@@ -629,6 +653,7 @@ public class OrderService {
         }
 
         String oldStatus = order.getStatus();
+        couponService.releaseForOrder(order); // trả lại lượt dùng mã
         order.setStatus(STATUS_CANCELLED);
         order.setCancelledAt(LocalDateTime.now());
         order.setCancelReason(reason);
@@ -779,4 +804,9 @@ public class OrderService {
                 .items(itemResponses)
                 .build();
     }
+
+    /** Một dòng đặt hàng, dùng chung cho đặt từ giỏ và mua ngay */
+    private record OrderLine(Long variantId, Integer quantity, String selectedOptions) {}
 }
+
+

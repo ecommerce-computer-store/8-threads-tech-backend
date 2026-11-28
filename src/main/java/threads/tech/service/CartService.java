@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import threads.tech.dto.request.cart.AddToCartRequest;
+import threads.tech.dto.response.cart.CartImageRow;
 import threads.tech.dto.response.cart.CartItemResponse;
 import threads.tech.entity.Cart;
 import threads.tech.entity.CartItem;
@@ -13,12 +14,12 @@ import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
 import threads.tech.exception.InvalidRequestException;
 import threads.tech.mapper.CartItemMapper;
-import threads.tech.repository.CartItemRepository;
-import threads.tech.repository.CartRepository;
-import threads.tech.repository.ProductVariantRepository;
-import threads.tech.repository.UserRepository;
+import threads.tech.repository.*;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -28,6 +29,7 @@ public class CartService {
     private final CartItemRepository cartItemRepository;
     private final UserRepository userRepository;
     private final ProductVariantRepository productVariantRepository;
+    private final ProductImageRepository productImageRepository;
     private final CartItemMapper cartItemMapper;
 
     @Transactional
@@ -97,7 +99,7 @@ public class CartService {
         cartItem = cartItemRepository.save(cartItem);
 
         // Entity -> DTO bằng Mapper
-        return cartItemMapper.toResponse(cartItem);
+        return toResponses(List.of(cartItem)).get(0);
     }
 
     @Transactional(readOnly = true)
@@ -120,11 +122,9 @@ public class CartService {
             return List.of();
         }
 
-        // Lấy danh sách sản phẩm trong giỏ hàng
-        List<CartItem> cartItems = cartItemRepository.findAllByCart(cart);
-
         // Chuyển Entity thành DTO bằng Mapper
-        return cartItemMapper.toResponseList(cartItems);
+        List<CartItem> cartItems = cartItemRepository.findAllByCartWithProduct(cart);
+        return toResponses(cartItems);
     }
 
     @Transactional
@@ -184,9 +184,7 @@ public class CartService {
         // Cập nhật số lượng
         cartItem.setQuantity(quantity);
 
-        return cartItemMapper.toResponse(
-                cartItemRepository.save(cartItem)
-        );
+        return toResponses(List.of(cartItemRepository.save(cartItem))).get(0);
     }
 
     @Transactional
@@ -220,5 +218,36 @@ public class CartService {
     private boolean isSellable(ProductVariant variant) {
         return "ACTIVE".equals(variant.getStatus())
                 && "ACTIVE".equals(variant.getProduct().getStatus());
+    }
+
+    /** Entity -> DTO, rồi gắn ảnh cho cả danh sách bằng 1 query */
+    private List<CartItemResponse> toResponses(List<CartItem> items) {
+        List<CartItemResponse> responses = cartItemMapper.toResponseList(items);
+        if (items.isEmpty()) return responses;
+
+        Set<Long> productIds = items.stream()
+                .map(i -> i.getProductVariant().getProduct().getId())
+                .collect(Collectors.toSet());
+
+        Map<Long, List<CartImageRow>> imagesByProduct = productImageRepository
+                .findCartImageRows(productIds).stream()
+                .collect(Collectors.groupingBy(CartImageRow::productId));
+
+        for (int i = 0; i < items.size(); i++) {
+            ProductVariant variant = items.get(i).getProductVariant();
+            responses.get(i).setImage(pickImage(
+                    imagesByProduct.getOrDefault(variant.getProduct().getId(), List.of()),
+                    variant.getId()));
+        }
+        return responses;
+    }
+
+    /** Ưu tiên: ảnh riêng của biến thể > ảnh chính của sản phẩm > ảnh bất kỳ */
+    private static String pickImage(List<CartImageRow> images, Long variantId) {
+        return images.stream().filter(img -> variantId.equals(img.variantId())).findFirst()
+                .or(() -> images.stream().filter(img -> img.variantId() == null && Boolean.TRUE.equals(img.primary())).findFirst())
+                .or(() -> images.stream().findFirst())
+                .map(CartImageRow::imageUrl)
+                .orElse(null);
     }
 }
