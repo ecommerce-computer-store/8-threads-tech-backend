@@ -1,4 +1,3 @@
-
 package threads.tech.exception;
 
 import lombok.extern.slf4j.Slf4j;
@@ -8,6 +7,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import threads.tech.common.api.ApiResponse;
 
 import java.util.HashMap;
@@ -87,6 +87,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(org.springframework.http.HttpStatus.BAD_REQUEST)
                 .body(response);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMaxUploadSizeExceeded(
+            MaxUploadSizeExceededException ex) {
+        return ResponseEntity
+                .status(ErrorCode.INVALID_REQUEST.getHttpStatus())
+                .body(ApiResponse.error("Dung lượng ảnh tải lên tối đa là 10 MB"));
     }
 
     // Xử lý lỗi hệ thống
