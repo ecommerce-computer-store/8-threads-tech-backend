@@ -34,4 +34,14 @@ public interface ProductImageRepository extends JpaRepository<ProductImage, Long
     List<String> findImageUrls(@Param("productId") Long productId,
                                @Param("variantId") Long variantId,
                                org.springframework.data.domain.Pageable pageable);
+
+    /** Tất cả ảnh của nhiều sản phẩm, dùng cho giỏ hàng. LEFT JOIN để giữ cả ảnh chung (không gắn biến thể). */
+    @Query("""
+    select new threads.tech.dto.response.cart.CartImageRow(pi.product.id, v.id, pi.imageUrl, pi.isPrimary)
+    from ProductImage pi left join pi.productVariant v
+    where pi.product.id in :productIds
+    order by pi.sortOrder, pi.id
+    """)
+    List<threads.tech.dto.response.cart.CartImageRow> findCartImageRows(
+            @Param("productIds") java.util.Collection<Long> productIds);
 }

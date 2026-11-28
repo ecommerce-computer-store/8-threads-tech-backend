@@ -1,8 +1,10 @@
 package threads.tech.dto.request.order;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -15,9 +17,19 @@ import java.util.List;
 @Setter
 public class CreateOrderRequest {
 
-    @NotEmpty(message = "Vui lòng chọn sản phẩm")
+    /**
+     * Đặt từ giỏ hàng: các dòng giỏ được chọn.
+     * Chỉ được gửi MỘT trong hai: cartItemIds hoặc buyNow (OrderService kiểm tra).
+     */
     @Size(max = 50, message = "Mỗi đơn hàng tối đa 50 dòng sản phẩm")
     private List<@NotNull Long> cartItemIds;
+
+    @Size(max = 50, message = "Mã khuyến mãi tối đa 50 ký tự")
+    private String couponCode;
+
+    /** Mua ngay: một biến thể, không đi qua giỏ hàng. */
+    @Valid
+    private BuyNowItem buyNow;
 
     @NotBlank(message = "Vui lòng chọn phương thức vận chuyển")
     @Size(max = 50)
@@ -58,4 +70,17 @@ public class CreateOrderRequest {
 
     @Size(max = 1000, message = "Ghi chú tối đa 1000 ký tự")
     private String customerNote;
+
+    @Getter
+    @Setter
+    public static class BuyNowItem {
+
+        @NotNull(message = "Thiếu phiên bản sản phẩm")
+        private Long productVariantId;
+
+        @NotNull(message = "Thiếu số lượng")
+        @Min(value = 1, message = "Số lượng phải từ 1")
+        @Max(value = 99, message = "Số lượng tối đa 99")
+        private Integer quantity;
+    }
 }

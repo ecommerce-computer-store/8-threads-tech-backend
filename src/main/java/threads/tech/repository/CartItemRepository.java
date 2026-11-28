@@ -35,4 +35,13 @@ public interface CartItemRepository extends JpaRepository<CartItem, Long> {
             @Param("ids") List<Long> ids,
             @Param("cart") Cart cart
     );
+
+    @Query("""
+        select ci from CartItem ci
+        join fetch ci.productVariant pv
+        join fetch pv.product
+        where ci.cart = :cart
+        order by ci.id
+        """)
+    List<CartItem> findAllByCartWithProduct(@Param("cart") Cart cart);
 }
