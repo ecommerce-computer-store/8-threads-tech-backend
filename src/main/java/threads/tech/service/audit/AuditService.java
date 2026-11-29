@@ -1,0 +1,124 @@
+package threads.tech.service.audit;
+
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import threads.tech.common.api.PageResponse;
+import threads.tech.entity.AuditLog;
+import threads.tech.entity.User;
+import threads.tech.repository.AuditLogRepository;
+import threads.tech.repository.UserRepository;
+
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+public class AuditService {
+
+    private static final int SUSPICIOUS_LIMIT = 3;
+
+    private final AuditLogRepository auditLogRepository;
+    private final UserRepository userRepository;
+    private final ChatClient chatClient;
+
+    public AuditService(
+            AuditLogRepository auditLogRepository,
+            UserRepository userRepository,
+            @Qualifier("auditChatClient") ChatClient chatClient
+    ) {
+        this.auditLogRepository = auditLogRepository;
+        this.userRepository = userRepository;
+        this.chatClient = chatClient;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void log(User user, String module, String action, String status, boolean suspicious, String details) {
+        AuditLog entry = AuditLog.builder()
+                .userId(user != null ? user.getId() : null)
+                .actorEmail(user != null ? user.getEmail() : null)
+                .actorName(user != null ? user.getFullName() : "Khách")
+                .module(module)
+                .action(action)
+                .status(status)
+                .suspicious(suspicious)
+                .details(details)
+                .build();
+
+        if (suspicious && user != null) {
+            int next = user.getSuspiciousCount() + 1;
+            if (next >= SUSPICIOUS_LIMIT) {
+                user.setSuspiciousCount(0);
+                var recent = auditLogRepository.findTop20ByUserIdOrderByCreatedAtDesc(user.getId());
+                String logsText = format(entry) + "\n" + recent.stream().map(this::format).collect(Collectors.joining("\n"));
+                entry.setAiExplanation(askAi("Giải thích ngắn gọn bằng tiếng Việt hành vi bất thường của khách hàng " + user.getEmail() + ":\n" + logsText));
+            } else {
+                user.setSuspiciousCount(next);
+            }
+            userRepository.save(user);
+        }
+        auditLogRepository.save(entry);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AuditLog> getLogs(int page, int size, String search, String module, String status, boolean suspiciousOnly) {
+        Page<AuditLog> p = auditLogRepository.search(like(search), blankToNull(module), blankToNull(status), suspiciousOnly, PageRequest.of(page, size));
+        return PageResponse.<AuditLog>builder()
+                .content(p.getContent())
+                .pageNumber(p.getNumber())
+                .pageSize(p.getSize())
+                .totalElements(p.getTotalElements())
+                .totalPages(p.getTotalPages())
+                .last(p.isLast())
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Long> getStats() {
+        return Map.of(
+                "total", auditLogRepository.count(),
+                "success", auditLogRepository.countByStatus("SUCCESS"),
+                "warning", auditLogRepository.countByStatus("WARNING"),
+                "failed", auditLogRepository.countByStatus("FAILED"),
+                "suspicious", auditLogRepository.countBySuspiciousTrue()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public String summarize(String search, String module, String status, boolean suspiciousOnly) {
+        List<AuditLog> logs = auditLogRepository
+                .search(like(search), blankToNull(module), blankToNull(status), suspiciousOnly, PageRequest.of(0, 50))
+                .getContent();
+        if (logs.isEmpty()) {
+            return "Không có nhật kí nào để tóm tắt.";
+        }
+        String text = logs.stream().map(this::format).collect(Collectors.joining("\n"));
+        return askAi("Tóm tắt ngắn gọn bằng tiếng Việt các nhật kí hoạt động sau và chỉ ra rủi ro (nếu có):\n" + text);
+    }
+
+    private String askAi(String prompt) {
+        try {
+            String res = chatClient.prompt().user(prompt).call().content();
+            return (res == null || res.isBlank()) ? "AI không trả về nội dung." : res.trim();
+        } catch (Exception e) {
+            return "Lỗi gọi AI: " + e.getMessage();
+        }
+    }
+
+    private String format(AuditLog l) {
+        return "[%s] %s | %s | %s (%s) | suspicious=%s | %s".formatted(
+                l.getCreatedAt(), l.getActorEmail(), l.getModule(), l.getAction(), l.getStatus(), l.isSuspicious(), l.getDetails());
+    }
+
+    private String blankToNull(String v) {
+        return (v == null || v.isBlank()) ? null : v.trim();
+    }
+
+    private String like(String v) {
+        return (v == null || v.isBlank()) ? null : "%" + v.trim().toLowerCase() + "%";
+    }
+}

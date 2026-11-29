@@ -27,6 +27,7 @@ import threads.tech.exception.ErrorCode;
 import threads.tech.exception.ResourceNotFoundException;
 import threads.tech.repository.*;
 import threads.tech.service.LocationService;
+import threads.tech.service.audit.AuditService;
 import threads.tech.service.coupon.CouponService;
 import threads.tech.service.payment.PaymentMethods;
 import threads.tech.service.payment.PaymentService;
@@ -81,6 +82,7 @@ public class OrderService {
     private final PaymentService paymentService;
     private final CouponService couponService;
     private final LocationService locationService;
+    private final AuditService auditService;
 
     @Value("${payment.deadline-minutes:15}")
     private int paymentDeadlineMinutes;
@@ -327,6 +329,9 @@ public class OrderService {
             evictStockCachesAfterCommit();
         }
 
+        auditService.log(user, "ORDER", "CREATE_ORDER", "SUCCESS", false,
+                "Tạo đơn hàng " + savedOrder.getOrderCode() + " (" + savedOrder.getTotalAmount() + "đ)");
+
         return mapToOrderResponse(savedOrder, orderItems);
     }
 
@@ -363,6 +368,8 @@ public class OrderService {
         }
 
         cancelLockedOrder(order, items, user, normalizeReason(reason));
+        auditService.log(user, "ORDER", "CANCEL_ORDER", "WARNING", true,
+                "Hủy đơn hàng " + order.getOrderCode() + (reason != null && !reason.isBlank() ? ": " + reason.trim() : ""));
 
         return mapToOrderResponse(order, items);
     }

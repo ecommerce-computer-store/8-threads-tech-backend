@@ -6,6 +6,7 @@ import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 @Configuration
 public class AiConfig {
@@ -20,11 +21,17 @@ public class AiConfig {
         """;
 
     @Bean
+    @Primary
     ChatClient chatClient(ObjectProvider<ChatClient.Builder> builderProvider,
                           ChatMemory chatMemory) {
         return builderProvider.getObject()
                 .defaultSystem(SYSTEM_PROMPT)
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
                 .build();
+    }
+
+    @Bean
+    ChatClient auditChatClient(ObjectProvider<ChatClient.Builder> builderProvider) {
+        return builderProvider.getObject().build();
     }
 }

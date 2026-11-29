@@ -52,6 +52,10 @@ public class User extends AuditableEntity {
     @Column(name = "last_login_at")
     private LocalDateTime lastLoginAt;
 
+    @Column(name = "suspicious_count", columnDefinition = "int not null default 0")
+    @Builder.Default
+    private int suspiciousCount = 0;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "user_roles",

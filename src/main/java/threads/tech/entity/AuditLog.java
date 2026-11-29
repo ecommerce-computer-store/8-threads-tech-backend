@@ -1,6 +1,8 @@
 package threads.tech.entity;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
 import lombok.*;
 import threads.tech.common.persistence.CreatedAtEntity;
 
@@ -13,28 +15,30 @@ import threads.tech.common.persistence.CreatedAtEntity;
 @Builder
 public class AuditLog extends CreatedAtEntity {
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "actor_id")
-    private User actor;
+    @Column(name = "user_id")
+    private Long userId;
 
-    @Column(nullable = false, length = 80)
+    @Column(name = "actor_email", length = 190)
+    private String actorEmail;
+
+    @Column(name = "actor_name", length = 150)
+    private String actorName;
+
+    @Column(nullable = false, length = 50)
+    private String module;
+
+    @Column(nullable = false, length = 100)
     private String action;
 
-    @Column(name = "entity_type", nullable = false, length = 80)
-    private String entityType;
+    @Column(nullable = false, length = 20)
+    private String status;
 
-    @Column(name = "entity_id", length = 80)
-    private String entityId;
+    @Column(nullable = false)
+    private boolean suspicious;
 
-    @Column(name = "old_values", columnDefinition = "JSON")
-    private String oldValues;
+    @Column(length = 500)
+    private String details;
 
-    @Column(name = "new_values", columnDefinition = "JSON")
-    private String newValues;
-
-    @Column(name = "ip_address", length = 45)
-    private String ipAddress;
-
-    @Column(name = "user_agent", length = 500)
-    private String userAgent;
+    @Column(name = "ai_explanation", columnDefinition = "TEXT")
+    private String aiExplanation;
 }

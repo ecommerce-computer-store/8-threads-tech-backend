@@ -18,6 +18,7 @@ import threads.tech.repository.OrderRepository;
 import threads.tech.repository.OrderStatusHistoryRepository;
 import threads.tech.repository.PaymentRepository;
 import threads.tech.repository.UserRepository;
+import threads.tech.service.audit.AuditService;
 import threads.tech.service.order.OrderEmailEvent;
 
 import java.math.BigDecimal;
@@ -60,6 +61,7 @@ public class PaymentService {
     private final TransactionTemplate tx;
 
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditService auditService;
 
     public PaymentService(
             OrderRepository orderRepository,
@@ -69,7 +71,8 @@ public class PaymentService {
             VnpayGateway vnpayGateway,
             MomoGateway momoGateway,
             PlatformTransactionManager transactionManager,
-            ApplicationEventPublisher eventPublisher
+            ApplicationEventPublisher eventPublisher,
+            AuditService auditService
     ) {
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
@@ -79,6 +82,7 @@ public class PaymentService {
         this.momoGateway = momoGateway;
         this.tx = new TransactionTemplate(transactionManager);
         this.eventPublisher = eventPublisher;
+        this.auditService = auditService;
     }
 
     public List<PaymentMethodResponse> getMethods() {
@@ -312,6 +316,8 @@ public class PaymentService {
 
             if (!success) {                         // đơn vẫn PENDING_PAYMENT, khách thử lại được
                 payment.setStatus(PAYMENT_FAILED);
+                auditService.log(order.getUser(), "PAYMENT", "PAYMENT_FAILED", "FAILED", true,
+                        "Thanh toán thất bại qua " + method + " cho đơn " + order.getOrderCode());
                 return IpnResult.SUCCESS;
             }
 
@@ -327,6 +333,8 @@ public class PaymentService {
                         .note("Thanh toán thành công qua " + method + ", mã GD " + transactionId)
                         .build());
                 eventPublisher.publishEvent(OrderEmailEvent.paid(order.getId()));
+                auditService.log(order.getUser(), "PAYMENT", "PAYMENT_SUCCESS", "SUCCESS", false,
+                        "Thanh toán thành công qua " + method + " cho đơn " + order.getOrderCode());
             } else {                                // tiền đã trừ nhưng đơn đã hủy/hết hạn
                 payment.setStatus(PAYMENT_REFUND_REQUIRED);
                 log.error("Cần hoàn tiền: đơn {} ở trạng thái {} nhưng nhận được tiền từ {} (GD {})",

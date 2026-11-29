@@ -33,6 +33,7 @@ import threads.tech.security.JwtService;
 
 import threads.tech.exception.*;
 import threads.tech.service.EmailService;
+import threads.tech.service.audit.AuditService;
 
 import java.time.LocalDateTime;
 import java.security.SecureRandom;
@@ -58,6 +59,7 @@ public class AuthService {
     private final EmailService emailService;
     private final GoogleTokenVerifierService googleTokenVerifierService;
     private final UserMapper userMapper;
+    private final AuditService auditService;
 
     private static final String PURPOSE_REGISTER = "REGISTER";
     private static final String PURPOSE_RESET = "RESET_PASSWORD";
@@ -109,6 +111,7 @@ public class AuthService {
         user.getRoles().add(role);
 
         userRepository.save(user);
+        auditService.log(user, "AUTH", "REGISTER", "SUCCESS", false, "Đăng ký tài khoản mới");
 
         sendOtp(user);
     }
@@ -147,6 +150,7 @@ public class AuthService {
 
         user.setStatus("ACTIVE");
         user.setEmailVerifiedAt(LocalDateTime.now());
+        auditService.log(user, "AUTH", "VERIFY_EMAIL", "SUCCESS", false, "Xác thực email thành công");
 
         userRepository.save(user);
     }
@@ -177,6 +181,7 @@ public class AuthService {
         }
 
         if (!"ACTIVE".equals(user.getStatus())) {
+            auditService.log(user, "AUTH", "LOGIN_LOCKED", "FAILED", true, "Đăng nhập vào tài khoản bị khóa/không hoạt động");
             throw new BusinessException(
                     ErrorCode.INVALID_CREDENTIALS,
                     "Tài khoản của bạn đã bị khóa hoặc không hoạt động"
@@ -188,6 +193,7 @@ public class AuthService {
                     new UsernamePasswordAuthenticationToken(email, request.getPassword())
             );
         } catch (BadCredentialsException ex) {
+            auditService.log(user, "AUTH", "LOGIN_FAILED", "FAILED", true, "Nhập sai mật khẩu");
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
 
@@ -214,6 +220,9 @@ public class AuthService {
         sessionRepository.save(session);
 
         user.setLastLoginAt(LocalDateTime.now());
+        if (!adminOnly) {
+            auditService.log(user, "AUTH", "LOGIN", "SUCCESS", false, "Đăng nhập thành công");
+        }
 
         var profile = userMapper.toBasicResponse(user);
         profile.setRoles(roles);
@@ -329,6 +338,7 @@ public class AuthService {
 
         // 9. Cập nhật thời gian đăng nhập
         user.setLastLoginAt(LocalDateTime.now());
+        auditService.log(user, "AUTH", "GOOGLE_LOGIN", "SUCCESS", false, "Đăng nhập bằng Google");
 
         // 10. Trả response giống đăng nhập thông thường
         var profile = userMapper.toBasicResponse(user);
@@ -438,6 +448,7 @@ public class AuthService {
 
         // Ai đang đăng nhập bằng mật khẩu cũ (kể cả kẻ gian) đều bị đăng xuất
         sessionRepository.revokeAllByUserId(user.getId(), LocalDateTime.now());
+        auditService.log(user, "AUTH", "RESET_PASSWORD", "SUCCESS", false, "Đặt lại mật khẩu qua OTP");
     }
 
     private User findUserForReset(String rawEmail) {
@@ -466,6 +477,7 @@ public class AuthService {
 
         // matches(mật khẩu gõ vào, hash trong DB): BCrypt tự lấy salt trong hash để so
         if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
+            auditService.log(user, "AUTH", "CHANGE_PASSWORD_FAILED", "FAILED", true, "Nhập sai mật khẩu hiện tại khi đổi mật khẩu");
             throw new InvalidRequestException("Mật khẩu hiện tại không đúng");
         }
 
@@ -477,6 +489,7 @@ public class AuthService {
 
         // UC07 bước 8: hủy token. Thu hồi mọi phiên, FE đưa người dùng về trang đăng nhập
         sessionRepository.revokeAllByUserId(user.getId(), LocalDateTime.now());
+        auditService.log(user, "AUTH", "CHANGE_PASSWORD", "SUCCESS", false, "Đổi mật khẩu thành công");
     }
 
     // Tạo và gửi OTP đăng ký

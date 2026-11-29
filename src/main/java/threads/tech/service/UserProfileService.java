@@ -20,6 +20,7 @@ import threads.tech.repository.OrderItemRepository;
 import threads.tech.repository.OrderRepository;
 import threads.tech.repository.UserAddressRepository;
 import threads.tech.repository.UserRepository;
+import threads.tech.service.audit.AuditService;
 
 import java.util.List;
 
@@ -33,6 +34,7 @@ public class UserProfileService {
     private final OrderItemRepository orderItemRepository;
 
     private final LocationService locationService;
+    private final AuditService auditService;
 
     private final UserMapper userMapper;
     private final UserAddressMapper addressMapper;
@@ -78,6 +80,7 @@ public class UserProfileService {
         userMapper.updateProfile(request, user);
 
         userRepository.save(user);
+        auditService.log(user, "PROFILE", "UPDATE_PROFILE", "SUCCESS", false, "Cập nhật thông tin cá nhân");
         return getMyProfile(email);
     }
 
