@@ -13,6 +13,7 @@ import threads.tech.entity.OrderItem;
 import threads.tech.repository.OrderItemRepository;
 import threads.tech.repository.OrderRepository;
 import threads.tech.service.EmailService;
+import threads.tech.service.admin.AdminNotificationService;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
@@ -33,6 +34,7 @@ public class OrderEmailListener {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final EmailService emailService;
+    private final AdminNotificationService adminNotificationService;
 
     @Value("${app.frontend-url:http://localhost:5173}")
     private String frontendUrl;
@@ -57,6 +59,8 @@ public class OrderEmailListener {
             emailService.sendHtml(order.getCustomerEmail(), subject, buildHtml(order, items, paid));
 
             log.info("Đã gửi email {} cho đơn {}", event.type(), order.getOrderCode());
+            adminNotificationService.notifyNewOrder(order, items, paid);
+            adminNotificationService.notifyLowStockIfNeeded(items);
         } catch (RuntimeException e) {
             // Gửi email thất bại không được ảnh hưởng đơn hàng: chỉ ghi log
             log.error("Không gửi được email {} cho đơn id={}", event.type(), event.orderId(), e);

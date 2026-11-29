@@ -12,6 +12,7 @@ import threads.tech.entity.AuditLog;
 import threads.tech.entity.User;
 import threads.tech.repository.AuditLogRepository;
 import threads.tech.repository.UserRepository;
+import threads.tech.service.admin.AdminNotificationService;
 
 import java.util.List;
 import java.util.Map;
@@ -25,15 +26,18 @@ public class AuditService {
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
     private final ChatClient chatClient;
+    private final AdminNotificationService adminNotificationService;
 
     public AuditService(
             AuditLogRepository auditLogRepository,
             UserRepository userRepository,
-            @Qualifier("auditChatClient") ChatClient chatClient
+            @Qualifier("auditChatClient") ChatClient chatClient,
+            AdminNotificationService adminNotificationService
     ) {
         this.auditLogRepository = auditLogRepository;
         this.userRepository = userRepository;
         this.chatClient = chatClient;
+        this.adminNotificationService = adminNotificationService;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -61,7 +65,10 @@ public class AuditService {
             }
             userRepository.save(user);
         }
-        auditLogRepository.save(entry);
+        AuditLog saved = auditLogRepository.save(entry);
+        if (suspicious) {
+            adminNotificationService.notifySuspiciousAudit(saved);
+        }
     }
 
     @Transactional(readOnly = true)
