@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
+import threads.tech.service.audit.AuditService;
 import threads.tech.service.order.OrderEmailEvent;
 import threads.tech.entity.Order;
 import threads.tech.entity.OrderStatusHistory;
@@ -36,6 +37,7 @@ class PaymentServiceIpnTest {
     private final MomoGateway momo = mock(MomoGateway.class);
     private final UserRepository userRepository = mock(UserRepository.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+    private final AuditService auditService = mock(AuditService.class);
 
     private PaymentService service;
     private Order order;
@@ -51,7 +53,8 @@ class PaymentServiceIpnTest {
                 vnpay,
                 momo,
                 mock(PlatformTransactionManager.class),
-                eventPublisher
+                eventPublisher,
+                auditService
         );
 
         order = Order.builder()

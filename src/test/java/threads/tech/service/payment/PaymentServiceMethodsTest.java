@@ -9,6 +9,7 @@ import threads.tech.repository.OrderRepository;
 import threads.tech.repository.OrderStatusHistoryRepository;
 import threads.tech.repository.PaymentRepository;
 import threads.tech.repository.UserRepository;
+import threads.tech.service.audit.AuditService;
 
 import java.util.List;
 
@@ -34,7 +35,8 @@ class PaymentServiceMethodsTest {
                 vnpay,
                 momo,
                 mock(PlatformTransactionManager.class),
-                mock(ApplicationEventPublisher.class)
+                mock(ApplicationEventPublisher.class),
+                mock(AuditService.class)
         );
     }
 
