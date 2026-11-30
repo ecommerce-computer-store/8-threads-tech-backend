@@ -13,6 +13,7 @@ import threads.tech.repository.OrderRepository;
 import threads.tech.repository.OrderStatusHistoryRepository;
 import threads.tech.repository.PaymentRepository;
 import threads.tech.repository.UserRepository;
+import threads.tech.service.audit.AuditService;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -39,6 +40,7 @@ class PaymentServiceStartPaymentTest {
     private final MomoGateway momo = mock(MomoGateway.class);
     private final User user = mock(User.class);
 
+
     private PaymentService service;
 
     @BeforeEach
@@ -51,7 +53,8 @@ class PaymentServiceStartPaymentTest {
                 vnpay,
                 momo,
                 mock(PlatformTransactionManager.class),
-                mock(ApplicationEventPublisher.class)
+                mock(ApplicationEventPublisher.class),
+                mock(AuditService.class)
         );
 
         when(user.getId()).thenReturn(1L);

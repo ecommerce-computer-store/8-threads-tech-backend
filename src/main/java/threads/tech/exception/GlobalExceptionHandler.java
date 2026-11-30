@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import threads.tech.common.api.ApiResponse;
+import threads.tech.dto.response.auth.AccountLockedResponse;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -16,6 +17,19 @@ import java.util.Map;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    // Tài khoản bị khóa: 403 + lý do để FE hiển thị
+    @ExceptionHandler(AccountLockedException.class)
+    public ResponseEntity<ApiResponse<AccountLockedResponse>> handleAccountLocked(AccountLockedException ex) {
+        log.warn("Đăng nhập vào tài khoản bị khóa");
+        return ResponseEntity
+                .status(ErrorCode.ACCOUNT_LOCKED.getHttpStatus())
+                .body(ApiResponse.<AccountLockedResponse>builder()
+                        .success(false)
+                        .message(ex.getMessage())
+                        .data(new AccountLockedResponse("ACCOUNT_LOCKED", ex.getReason(), "hello@8threadtech.vn"))
+                        .build());
+    }
 
     // Xử lý lỗi nghiệp vụ
     @ExceptionHandler(BusinessException.class)

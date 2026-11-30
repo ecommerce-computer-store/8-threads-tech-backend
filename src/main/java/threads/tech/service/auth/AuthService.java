@@ -180,12 +180,12 @@ public class AuthService {
             );
         }
 
-        if (!"ACTIVE".equals(user.getStatus())) {
-            auditService.log(user, "AUTH", "LOGIN_LOCKED", "FAILED", true, "Đăng nhập vào tài khoản bị khóa/không hoạt động");
-            throw new BusinessException(
-                    ErrorCode.INVALID_CREDENTIALS,
-                    "Tài khoản của bạn đã bị khóa hoặc không hoạt động"
-            );
+        if (isLocked(user)) {
+            // Tự so mật khẩu TRƯỚC: sai mật khẩu thì báo chung, không lộ việc bị khóa
+            if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+                throw new BadCredentialsException("Email hoặc mật khẩu không chính xác");
+            }
+            throw new AccountLockedException(user.getLockedReason());
         }
 
         try {
@@ -315,10 +315,12 @@ public class AuthService {
 
         // 5. Kiểm tra trạng thái tài khoản
         // Tài khoản BLOCKED hoặc INACTIVE không được đăng nhập
+        // Google đã xác minh chủ email nên được xem lý do khóa
+        if (isLocked(user)) {
+            throw new AccountLockedException(user.getLockedReason());
+        }
         if (!"ACTIVE".equals(user.getStatus())) {
-            throw new InvalidRequestException(
-                    "Tài khoản không hoạt động hoặc chưa được xác thực"
-            );
+            throw new BusinessException(ErrorCode.ACCOUNT_NOT_ACTIVATED);
         }
 
         // 6. Tạo JWT bằng JwtService hiện tại
@@ -578,5 +580,10 @@ public class AuthService {
                 .map(role -> role.startsWith("ROLE_") ? role.substring(5) : role)
                 .sorted()
                 .toList();
+    }
+
+    /** Mọi trạng thái khác ACTIVE/PENDING đều coi là bị khóa (LOCKED, BLOCKED, INACTIVE...). */
+    private static boolean isLocked(User user) {
+        return !"ACTIVE".equals(user.getStatus()) && !"PENDING".equals(user.getStatus());
     }
 }
