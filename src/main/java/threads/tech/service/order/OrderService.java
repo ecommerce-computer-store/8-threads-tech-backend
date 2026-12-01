@@ -331,6 +331,7 @@ public class OrderService {
         }
 
         auditService.log(user, "ORDER", "CREATE_ORDER", "SUCCESS", false,
+                "orders", String.valueOf(savedOrder.getId()),
                 "Tạo đơn hàng " + savedOrder.getOrderCode() + " (" + savedOrder.getTotalAmount() + "đ)");
 
         return mapToOrderResponse(savedOrder, orderItems);
@@ -370,6 +371,7 @@ public class OrderService {
 
         cancelLockedOrder(order, items, user, normalizeReason(reason));
         auditService.log(user, "ORDER", "CANCEL_ORDER", "WARNING", true,
+                "orders", String.valueOf(order.getId()),
                 "Hủy đơn hàng " + order.getOrderCode() + (reason != null && !reason.isBlank() ? ": " + reason.trim() : ""));
 
         return mapToOrderResponse(order, items);

@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import threads.tech.repository.UserSessionRepository;
+import threads.tech.service.audit.AuditActorContext;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -110,14 +111,28 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 SecurityContextHolder.getContext()
                         .setAuthentication(authentication);
 
+                if (userDetails instanceof CustomUserPrincipal principal) {
+                    AuditActorContext.set(new AuditActorContext.AuditActor(
+                            principal.getUserId(),
+                            principal.getUsername(),
+                            principal.getFullName(),
+                            principal.getPrimaryRole()
+                    ));
+                }
+
                 log.debug("JWT authentication thành công: {}", email);
             }
 
         } catch (Exception e) {
             log.warn("Lỗi xác thực JWT: {}", e.getMessage());
             SecurityContextHolder.clearContext();
+            AuditActorContext.clear();
         }
 
-        filterChain.doFilter(request, response);
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            AuditActorContext.clear();
+        }
     }
 }

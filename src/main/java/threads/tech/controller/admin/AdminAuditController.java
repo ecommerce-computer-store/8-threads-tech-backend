@@ -28,6 +28,11 @@ public class AdminAuditController {
         return ApiResponse.success(auditService.getLogs(page, size, search, module, status, suspiciousOnly));
     }
 
+    @GetMapping("/{id}")
+    public ApiResponse<AuditLog> getLogById(@PathVariable Long id) {
+        return ApiResponse.success(auditService.getLogById(id));
+    }
+
     @GetMapping("/stats")
     public ApiResponse<Map<String, Long>> getStats() {
         return ApiResponse.success(auditService.getStats());

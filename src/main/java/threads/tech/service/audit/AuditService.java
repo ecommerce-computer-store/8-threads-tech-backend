@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import threads.tech.common.api.PageResponse;
 import threads.tech.entity.AuditLog;
 import threads.tech.entity.User;
+import threads.tech.exception.ResourceNotFoundException;
 import threads.tech.repository.AuditLogRepository;
 import threads.tech.repository.UserRepository;
 import threads.tech.service.admin.AdminNotificationService;
@@ -42,14 +43,34 @@ public class AuditService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void log(User user, String module, String action, String status, boolean suspicious, String details) {
+        log(user, module, action, status, suspicious,
+                user != null ? "users" : null,
+                user != null && user.getId() != null ? String.valueOf(user.getId()) : null,
+                details);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void log(
+            User user,
+            String module,
+            String action,
+            String status,
+            boolean suspicious,
+            String targetTable,
+            String targetId,
+            String details
+    ) {
         AuditLog entry = AuditLog.builder()
                 .userId(user != null ? user.getId() : null)
                 .actorEmail(user != null ? user.getEmail() : null)
                 .actorName(user != null ? user.getFullName() : "Khách")
+                .actorRole(resolveActorRole(user))
                 .module(module)
                 .action(action)
                 .status(status)
                 .suspicious(suspicious)
+                .targetTable(targetTable)
+                .targetId(targetId)
                 .details(details)
                 .build();
 
@@ -85,6 +106,12 @@ public class AuditService {
     }
 
     @Transactional(readOnly = true)
+    public AuditLog getLogById(Long id) {
+        return auditLogRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nhật kí #" + id));
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Long> getStats() {
         return Map.of(
                 "total", auditLogRepository.count(),
@@ -117,8 +144,21 @@ public class AuditService {
     }
 
     private String format(AuditLog l) {
-        return "[%s] %s | %s | %s (%s) | suspicious=%s | %s".formatted(
-                l.getCreatedAt(), l.getActorEmail(), l.getModule(), l.getAction(), l.getStatus(), l.isSuspicious(), l.getDetails());
+        String target = l.getTargetTable() != null
+                ? l.getTargetTable() + (l.getTargetId() != null ? "#" + l.getTargetId() : "")
+                : "-";
+        return "[%s] %s (%s) | %s | %s (%s) | target=%s | suspicious=%s | %s".formatted(
+                l.getCreatedAt(), l.getActorEmail(), l.getActorRole(), l.getModule(), l.getAction(), l.getStatus(), target, l.isSuspicious(), l.getDetails());
+    }
+
+    private String resolveActorRole(User user) {
+        if (user == null || user.getRoles() == null || user.getRoles().isEmpty()) {
+            return user == null ? "GUEST" : "CUSTOMER";
+        }
+        boolean isAdmin = user.getRoles().stream()
+                .map(r -> r.resolveRoleCode().toUpperCase())
+                .anyMatch(c -> "ADMIN".equals(c) || "ROLE_ADMIN".equals(c));
+        return isAdmin ? "ADMIN" : "CUSTOMER";
     }
 
     private String blankToNull(String v) {
