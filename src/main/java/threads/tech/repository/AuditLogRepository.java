@@ -26,7 +26,10 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
           and (:suspiciousOnly = false or a.suspicious = true)
           and (:search is null or lower(coalesce(a.actorName, '')) like :search
                or lower(coalesce(a.actorEmail, '')) like :search
+               or lower(coalesce(a.actorRole, '')) like :search
                or lower(a.action) like :search
+               or lower(coalesce(a.targetTable, '')) like :search
+               or lower(coalesce(a.targetId, '')) like :search
                or lower(coalesce(a.details, '')) like :search)
         order by a.createdAt desc, a.id desc
         """)

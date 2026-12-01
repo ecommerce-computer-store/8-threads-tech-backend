@@ -317,6 +317,7 @@ public class PaymentService {
             if (!success) {                         // đơn vẫn PENDING_PAYMENT, khách thử lại được
                 payment.setStatus(PAYMENT_FAILED);
                 auditService.log(order.getUser(), "PAYMENT", "PAYMENT_FAILED", "FAILED", true,
+                        "payments", String.valueOf(payment.getId()),
                         "Thanh toán thất bại qua " + method + " cho đơn " + order.getOrderCode());
                 return IpnResult.SUCCESS;
             }
@@ -334,6 +335,7 @@ public class PaymentService {
                         .build());
                 eventPublisher.publishEvent(OrderEmailEvent.paid(order.getId()));
                 auditService.log(order.getUser(), "PAYMENT", "PAYMENT_SUCCESS", "SUCCESS", false,
+                        "payments", String.valueOf(payment.getId()),
                         "Thanh toán thành công qua " + method + " cho đơn " + order.getOrderCode());
             } else {                                // tiền đã trừ nhưng đơn đã hủy/hết hạn
                 payment.setStatus(PAYMENT_REFUND_REQUIRED);

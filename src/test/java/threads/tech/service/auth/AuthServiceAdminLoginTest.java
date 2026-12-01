@@ -20,6 +20,7 @@ import threads.tech.repository.UserRepository;
 import threads.tech.repository.UserSessionRepository;
 import threads.tech.security.JwtService;
 import threads.tech.service.EmailService;
+import threads.tech.service.audit.AuditService;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -45,6 +46,7 @@ class AuthServiceAdminLoginTest {
     @Mock private EmailService emailService;
     @Mock private GoogleTokenVerifierService googleTokenVerifierService;
     @Mock private UserMapper userMapper;
+    @Mock private AuditService auditService;
 
     @InjectMocks private AuthService authService;
 

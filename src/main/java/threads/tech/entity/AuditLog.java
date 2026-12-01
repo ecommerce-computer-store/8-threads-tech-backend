@@ -24,6 +24,9 @@ public class AuditLog extends CreatedAtEntity {
     @Column(name = "actor_name", length = 150)
     private String actorName;
 
+    @Column(name = "actor_role", length = 30)
+    private String actorRole;
+
     @Column(nullable = false, length = 50)
     private String module;
 
@@ -36,8 +39,20 @@ public class AuditLog extends CreatedAtEntity {
     @Column(nullable = false)
     private boolean suspicious;
 
+    @Column(name = "target_table", length = 100)
+    private String targetTable;
+
+    @Column(name = "target_id", length = 100)
+    private String targetId;
+
     @Column(length = 500)
     private String details;
+
+    @Column(name = "old_values", columnDefinition = "LONGTEXT")
+    private String oldValues;
+
+    @Column(name = "new_values", columnDefinition = "LONGTEXT")
+    private String newValues;
 
     @Column(name = "ai_explanation", columnDefinition = "TEXT")
     private String aiExplanation;

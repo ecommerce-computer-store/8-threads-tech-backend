@@ -33,6 +33,7 @@ import threads.tech.security.JwtService;
 
 import threads.tech.exception.*;
 import threads.tech.service.EmailService;
+import threads.tech.service.audit.AuditActorContext;
 import threads.tech.service.audit.AuditService;
 
 import java.time.LocalDateTime;
@@ -199,6 +200,7 @@ public class AuthService {
 
         List<String> roles = getRoleCodes(user);
         if (adminOnly && !roles.contains("ADMIN")) {
+            auditService.log(user, "AUTH", "ADMIN_LOGIN_DENIED", "FAILED", true, "Tài khoản không có quyền quản trị");
             throw new BusinessException(
                     ErrorCode.ACCESS_DENIED,
                     "Tài khoản không có quyền quản trị"
@@ -219,10 +221,16 @@ public class AuthService {
 
         sessionRepository.save(session);
 
+        AuditActorContext.setFromUser(user);
         user.setLastLoginAt(LocalDateTime.now());
-        if (!adminOnly) {
-            auditService.log(user, "AUTH", "LOGIN", "SUCCESS", false, "Đăng nhập thành công");
-        }
+        auditService.log(
+                user,
+                "AUTH",
+                adminOnly ? "ADMIN_LOGIN" : "LOGIN",
+                "SUCCESS",
+                false,
+                adminOnly ? "Đăng nhập quản trị thành công" : "Đăng nhập thành công"
+        );
 
         var profile = userMapper.toBasicResponse(user);
         profile.setRoles(roles);
@@ -339,6 +347,7 @@ public class AuthService {
         sessionRepository.save(session);
 
         // 9. Cập nhật thời gian đăng nhập
+        AuditActorContext.setFromUser(user);
         user.setLastLoginAt(LocalDateTime.now());
         auditService.log(user, "AUTH", "GOOGLE_LOGIN", "SUCCESS", false, "Đăng nhập bằng Google");
 
