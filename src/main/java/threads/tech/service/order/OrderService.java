@@ -240,6 +240,7 @@ public class OrderService {
                     .unitPrice(unitPrice)
                     .quantity(quantity)
                     .lineTotal(lineTotal)
+                    .warrantyMonths(variant.getProduct().getCategory().getWarrantyMonths())
                     .build());
         }
 
@@ -505,10 +506,14 @@ public class OrderService {
                             "Chỉ có thể xác nhận đã giao sau khi đơn hàng được thanh toán");
                 }
             }
+
             order.setStatus(newStatus);
-            if ("DELIVERED".equals(newStatus)) {
+
+            // Chỉ ghi nhận thời điểm nhận hàng nếu chưa có
+            if ("DELIVERED".equals(newStatus) && order.getReceivedAt() == null) {
                 order.setReceivedAt(LocalDateTime.now());
             }
+
             recordHistory(order, oldStatus, newStatus, admin, note);
         }
 
@@ -772,6 +777,7 @@ public class OrderService {
 
         List<OrderItemResponse> itemResponses = items.stream()
                 .map(item -> OrderItemResponse.builder()
+                        .id(item.getId())
                         .productId(item.getProduct().getId())
                         .productVariantId(item.getProductVariant().getId())
                         .productName(item.getProductName())

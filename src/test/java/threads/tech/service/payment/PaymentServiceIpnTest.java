@@ -19,6 +19,7 @@ import threads.tech.repository.UserRepository;
 import threads.tech.service.payment.PaymentService.IpnResult;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
 
@@ -38,6 +39,7 @@ class PaymentServiceIpnTest {
     private final UserRepository userRepository = mock(UserRepository.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final AuditService auditService = mock(AuditService.class);
+    private final JsonUtil jsonUtil = mock(JsonUtil.class);
 
     private PaymentService service;
     private Order order;
@@ -54,13 +56,15 @@ class PaymentServiceIpnTest {
                 momo,
                 mock(PlatformTransactionManager.class),
                 eventPublisher,
-                auditService
+                auditService,
+                jsonUtil
         );
 
         order = Order.builder()
                 .orderCode("ORD-1")
                 .status("PENDING_PAYMENT")
                 .paymentStatus("UNPAID")
+                .paymentDeadline(LocalDateTime.now().plusMinutes(10))
                 .build();
 
         payment = Payment.builder()
@@ -99,6 +103,46 @@ class PaymentServiceIpnTest {
         assertEquals(IpnResult.ALREADY_PROCESSED, pay("150000", true));
         verify(historyRepository, times(1)).save(any(OrderStatusHistory.class));
         verify(eventPublisher, times(1)).publishEvent(any(OrderEmailEvent.class)); // không gửi email 2 lần
+    }
+
+    @Test
+    void ipnThanhToanThanhCongNhungPaymentDaHetHanThiCanHoanTien() {
+        payment.setStatus(PaymentService.PAYMENT_EXPIRED);
+
+        assertEquals(IpnResult.SUCCESS, pay("150000", true));
+
+        assertEquals(
+                PaymentService.PAYMENT_REFUND_REQUIRED,
+                payment.getStatus()
+        );
+
+        assertEquals("PENDING_PAYMENT", order.getStatus());
+        assertEquals("UNPAID", order.getPaymentStatus());
+
+        assertEquals("TXN-1", payment.getProviderTransactionId());
+        assertNotNull(payment.getPaidAt());
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void ipnThanhToanThanhCongNhungDonDaQuaDeadlineThiCanHoanTien() {
+        order.setPaymentDeadline(LocalDateTime.now().minusMinutes(1));
+
+        assertEquals(IpnResult.SUCCESS, pay("150000", true));
+
+        assertEquals(
+                PaymentService.PAYMENT_REFUND_REQUIRED,
+                payment.getStatus()
+        );
+
+        assertEquals("PENDING_PAYMENT", order.getStatus());
+        assertEquals("UNPAID", order.getPaymentStatus());
+
+        assertEquals("TXN-1", payment.getProviderTransactionId());
+        assertNotNull(payment.getPaidAt());
+
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test

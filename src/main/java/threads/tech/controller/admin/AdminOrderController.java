@@ -1,4 +1,4 @@
-package threads.tech.controller;
+package threads.tech.controller.admin;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

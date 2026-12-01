@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 @Slf4j
 @Service
 public class PaymentService {
@@ -63,6 +65,8 @@ public class PaymentService {
     private final ApplicationEventPublisher eventPublisher;
     private final AuditService auditService;
 
+    private final JsonUtil jsonUtil;
+
     public PaymentService(
             OrderRepository orderRepository,
             PaymentRepository paymentRepository,
@@ -72,7 +76,7 @@ public class PaymentService {
             MomoGateway momoGateway,
             PlatformTransactionManager transactionManager,
             ApplicationEventPublisher eventPublisher,
-            AuditService auditService
+            AuditService auditService, JsonUtil jsonUtil
     ) {
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
@@ -83,6 +87,7 @@ public class PaymentService {
         this.tx = new TransactionTemplate(transactionManager);
         this.eventPublisher = eventPublisher;
         this.auditService = auditService;
+        this.jsonUtil = jsonUtil;
     }
 
     public List<PaymentMethodResponse> getMethods() {
@@ -202,7 +207,7 @@ public class PaymentService {
             requestInfo.put("txnRef", pending.ref());
             requestInfo.put("amount", pending.amount().toPlainString());
             requestInfo.put("orderInfo", orderInfo);
-            requestJson = JsonUtil.toJson(requestInfo);
+            requestJson = jsonUtil.toJson(requestInfo);
 
             if (PaymentMethods.VNPAY.equals(pending.method())) {
                 Duration ttl = Duration.between(LocalDateTime.now(), pending.deadline());
@@ -222,7 +227,7 @@ public class PaymentService {
                 );
 
                 paymentUrl = result.payUrl();
-                responseJson = JsonUtil.toJson(result.raw());
+                responseJson = jsonUtil.toJson(result.raw());
             }
         } catch (RuntimeException e) {
             log.warn("Không tạo được liên kết thanh toán {} cho đơn {}: {}",
@@ -256,7 +261,7 @@ public class PaymentService {
 
                         Map<String, Object> info = new LinkedHashMap<>();
                         info.put("error", reason == null ? "unknown" : reason);
-                        payment.setProviderResponse(JsonUtil.toJson(info));
+                        payment.setProviderResponse(jsonUtil.toJson(info));
                     })
             );
         } catch (RuntimeException e) {
@@ -276,7 +281,7 @@ public class PaymentService {
                 && "00".equals(params.get("vnp_TransactionStatus"));
 
         return applyGatewayResult(PaymentMethods.VNPAY, params.get("vnp_TxnRef"), amount,
-                success, params.get("vnp_TransactionNo"), JsonUtil.toJson(params));
+                success, params.get("vnp_TransactionNo"), jsonUtil.toJson(params));
     }
 
     public IpnResult handleMomoIpn(Map<String, String> params) {
@@ -285,7 +290,7 @@ public class PaymentService {
         boolean success = "0".equals(params.get("resultCode"));                   // autoCapture=true
         return applyGatewayResult(PaymentMethods.MOMO, params.get("orderId"),
                 parseAmount(params.get("amount"), 0), success,
-                params.get("transId"), JsonUtil.toJson(params));
+                params.get("transId"), jsonUtil.toJson(params));
     }
 
     IpnResult applyGatewayResult(String method, String ref, BigDecimal paidAmount,

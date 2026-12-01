@@ -1,142 +1,138 @@
+
 package threads.tech.service.product;
 
-import com.cloudinary.Cloudinary;
-import com.cloudinary.Uploader;
 import jakarta.servlet.MultipartConfigElement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.PropertiesPropertySource;
 import org.springframework.mock.web.MockMultipartFile;
+
+import threads.tech.common.service.CloudinaryUploadService;
 import threads.tech.config.CloudinaryProperties;
 import threads.tech.config.ProductImageUploadConfiguration;
 import threads.tech.dto.response.product.ProductImageUploadResponse;
 import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
 
-import java.io.IOException;
-import java.util.Map;
 import java.util.Properties;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyMap;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
-class ProductImageUploadServiceTest {
-    private final Cloudinary cloudinary = mock(Cloudinary.class);
-    private final Uploader uploader = mock(Uploader.class);
-    private final CloudinaryProperties properties = new CloudinaryProperties();
+class   ProductImageUploadServiceTest {
+
+    private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
+
+    private final CloudinaryUploadService cloudinaryUploadService =
+            mock(CloudinaryUploadService.class);
+
     private ProductImageUploadService service;
 
     @BeforeEach
     void setUp() {
-        properties.setCloudName("test-cloud");
-        properties.setApiKey("test-key");
-        properties.setApiSecret("test-secret");
-        when(cloudinary.uploader()).thenReturn(uploader);
-        service = new ProductImageUploadService(cloudinary, properties);
+        service = new ProductImageUploadService(cloudinaryUploadService);
     }
 
     @Test
-    void uploadReturnsSecureUrlAndPublicId() throws IOException {
+    void uploadReturnsSecureUrlAndPublicId() {
         MockMultipartFile file = jpegFile();
-        when(uploader.upload(any(Object.class), anyMap())).thenReturn(Map.of(
-                "secure_url", "https://res.cloudinary.com/test/image/upload/products/photo.jpg",
-                "public_id", "products/photo"));
+
+        ProductImageUploadResponse expected =
+                ProductImageUploadResponse.builder()
+                        .imageUrl("https://res.cloudinary.com/test/image/upload/products/photo.jpg")
+                        .publicId("products/photo")
+                        .build();
+
+        when(cloudinaryUploadService.uploadImage(
+                any(),
+                eq("products"),
+                eq(MAX_FILE_SIZE)
+        )).thenReturn(expected);
 
         ProductImageUploadResponse response = service.upload(file);
 
-        assertEquals("https://res.cloudinary.com/test/image/upload/products/photo.jpg", response.getImageUrl());
+        assertNotNull(response);
+        assertEquals(
+                "https://res.cloudinary.com/test/image/upload/products/photo.jpg",
+                response.getImageUrl()
+        );
         assertEquals("products/photo", response.getPublicId());
-        verify(uploader).upload(any(Object.class), anyMap());
+
+        verify(cloudinaryUploadService).uploadImage(
+                file,
+                "products",
+                MAX_FILE_SIZE
+        );
     }
 
     @Test
-    void uploadRejectsNonImageContent() {
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "photo.jpg", "image/jpeg", new byte[]{1, 2, 3});
+    void uploadUsesProductsFolder() {
+        MockMultipartFile file = jpegFile();
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> service.upload(file));
+        when(cloudinaryUploadService.uploadImage(
+                any(),
+                anyString(),
+                anyLong()
+        )).thenReturn(ProductImageUploadResponse.builder()
+                .imageUrl("https://res.cloudinary.com/test/photo.jpg")
+                .publicId("products/photo")
+                .build());
 
-        assertEquals(ErrorCode.INVALID_REQUEST, exception.getErrorCode());
-        verify(cloudinary, never()).uploader();
+        service.upload(file);
+
+        verify(cloudinaryUploadService).uploadImage(
+                file,
+                "products",
+                MAX_FILE_SIZE
+        );
     }
 
     @Test
-    void uploadRejectsFilesLargerThanTenMegabytes() {
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "large.jpg", "image/jpeg", new byte[10 * 1024 * 1024 + 1]);
+    void uploadPropagatesCloudinaryServiceException() {
+        MockMultipartFile file = jpegFile();
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> service.upload(file));
+        BusinessException expected = new BusinessException(
+                ErrorCode.IMAGE_UPLOAD_FAILED,
+                "Không thể tải ảnh lên Cloudinary"
+        );
 
-        assertEquals(ErrorCode.INVALID_REQUEST, exception.getErrorCode());
-        verify(cloudinary, never()).uploader();
-    }
+        when(cloudinaryUploadService.uploadImage(
+                any(),
+                eq("products"),
+                eq(MAX_FILE_SIZE)
+        )).thenThrow(expected);
 
-    @Test
-    void uploadReportsMissingCloudinaryConfiguration() {
-        properties.setApiSecret(" ");
+        BusinessException actual = assertThrows(
+                BusinessException.class,
+                () -> service.upload(file)
+        );
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> service.upload(jpegFile()));
+        assertEquals(
+                ErrorCode.IMAGE_UPLOAD_FAILED,
+                actual.getErrorCode()
+        );
 
-        assertEquals(ErrorCode.IMAGE_UPLOAD_NOT_CONFIGURED, exception.getErrorCode());
-        verify(cloudinary, never()).uploader();
-    }
-
-    @Test
-    void uploadMapsCloudinaryErrorsToGatewayFailure() throws IOException {
-        when(uploader.upload(any(Object.class), anyMap())).thenThrow(new IOException("provider error"));
-
-        BusinessException exception = assertThrows(BusinessException.class, () -> service.upload(jpegFile()));
-
-        assertEquals(ErrorCode.IMAGE_UPLOAD_FAILED, exception.getErrorCode());
-    }
-
-    @Test
-    void failureDiagnosticsClassifyCredentialErrorsWithoutLoggingProviderMessage() {
-        String diagnostic = ProductImageUploadService.describeFailure(
-                new RuntimeException("Invalid Signature; sensitive-signature-value"));
-
-        assertEquals("Cloudinary rejected the signature; verify the API secret", diagnostic);
-    }
-
-    @Test
-    void failureDiagnosticsIdentifyNetworkTimeouts() {
-        String diagnostic = ProductImageUploadService.describeFailure(
-                new IOException("request failed", new java.net.SocketTimeoutException("timed out")));
-
-        assertEquals("Cloudinary request timed out; check network access", diagnostic);
-    }
-
-    @Test
-    void failureDiagnosticsExtractOnlyHttpStatusFromCloudinaryRuntimeException() {
-        String diagnostic = ProductImageUploadService.describeFailure(
-                new RuntimeException("Server returned unexpected status code - 401 - sensitive response body"));
-
-        assertEquals("Cloudinary returned HTTP 401; verify the API key and API secret", diagnostic);
-    }
-
-    @Test
-    void failureDiagnosticsDoNotExposeCloudinaryResponseBody() {
-        String diagnostic = ProductImageUploadService.describeFailure(
-                new RuntimeException("Server returned unexpected status code - 404 - private-account-detail"));
-
-        assertEquals("Cloudinary returned HTTP 404; verify CLOUDINARY_CLOUD_NAME and the upload endpoint", diagnostic);
+        verify(cloudinaryUploadService).uploadImage(
+                file,
+                "products",
+                MAX_FILE_SIZE
+        );
     }
 
     @Test
     void configurationAllowsApplicationStartupWithoutCloudinaryCredentials() {
-        ProductImageUploadConfiguration configuration = new ProductImageUploadConfiguration();
+        ProductImageUploadConfiguration configuration =
+                new ProductImageUploadConfiguration();
 
-        assertNotNull(configuration.cloudinary(new CloudinaryProperties()));
-        MultipartConfigElement multipart = configuration.multipartConfigElement();
+        assertNotNull(
+                configuration.cloudinary(new CloudinaryProperties())
+        );
+
+        MultipartConfigElement multipart =
+                configuration.multipartConfigElement();
+
         assertEquals(10L * 1024 * 1024, multipart.getMaxFileSize());
         assertEquals(11L * 1024 * 1024, multipart.getMaxRequestSize());
     }
@@ -144,21 +140,43 @@ class ProductImageUploadServiceTest {
     @Test
     void cloudinaryPropertiesReadUppercaseApplicationPropertyKeys() {
         Properties values = new Properties();
+
         values.setProperty("CLOUDINARY_CLOUD_NAME", "test-cloud");
         values.setProperty("CLOUDINARY_API_KEY", "test-key");
         values.setProperty("CLOUDINARY_API_SECRET", "test-secret");
-        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-            context.getEnvironment().getPropertySources()
-                    .addFirst(new PropertiesPropertySource("cloudinary-test", values));
+
+        try (AnnotationConfigApplicationContext context =
+                     new AnnotationConfigApplicationContext()) {
+
+            context.getEnvironment()
+                    .getPropertySources()
+                    .addFirst(
+                            new PropertiesPropertySource(
+                                    "cloudinary-test",
+                                    values
+                            )
+                    );
+
             context.register(CloudinaryProperties.class);
             context.refresh();
 
-            assertTrue(context.getBean(CloudinaryProperties.class).isConfigured());
+            CloudinaryProperties properties =
+                    context.getBean(CloudinaryProperties.class);
+
+            assertTrue(properties.isConfigured());
         }
     }
 
     private MockMultipartFile jpegFile() {
         return new MockMultipartFile(
-                "file", "photo.jpg", "image/jpeg", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
+                "file",
+                "photo.jpg",
+                "image/jpeg",
+                new byte[]{
+                        (byte) 0xFF,
+                        (byte) 0xD8,
+                        (byte) 0xFF
+                }
+        );
     }
 }

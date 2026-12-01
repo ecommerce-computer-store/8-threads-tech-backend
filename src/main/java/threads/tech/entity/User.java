@@ -24,6 +24,9 @@ public class User extends AuditableEntity {
     @Column(nullable = false, unique = true, length = 190)
     private String email;
 
+    @Column(name = "telegram_user_id", unique = true)
+    private Long telegramUserId;
+
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
@@ -63,4 +66,5 @@ public class User extends AuditableEntity {
             inverseJoinColumns = @JoinColumn(name = "role_id")
     )
     private Set<Role> roles = new HashSet<>();
+
 }

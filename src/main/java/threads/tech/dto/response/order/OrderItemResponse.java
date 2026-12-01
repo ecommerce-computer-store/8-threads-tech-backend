@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 @Builder
 public class OrderItemResponse {
 
+    private Long id;
     private Long productId;
     private Long productVariantId;
     private String productName;
