@@ -1,4 +1,4 @@
-package threads.tech.controller;
+package threads.tech.controller.admin;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;

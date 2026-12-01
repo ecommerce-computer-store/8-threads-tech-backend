@@ -1,5 +1,8 @@
+
 package threads.tech.service.payment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -8,6 +11,13 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class JsonUtilTest {
+
+    private JsonUtil jsonUtil;
+
+    @BeforeEach
+    void setUp() {
+        jsonUtil = new JsonUtil(new ObjectMapper());
+    }
 
     @Test
     void escapeDauNhayKepVaXuongDong() {
@@ -18,12 +28,15 @@ class JsonUtilTest {
 
         assertEquals(
                 "{\"a\":\"x\\\"y\\n\",\"n\":5,\"z\":null}",
-                JsonUtil.toJson(map)
+                jsonUtil.toJson(map)
         );
     }
 
     @Test
     void mapRongLaObjectRong() {
-        assertEquals("{}", JsonUtil.toJson(new LinkedHashMap<>()));
+        assertEquals(
+                "{}",
+                jsonUtil.toJson(new LinkedHashMap<>())
+        );
     }
 }

@@ -48,6 +48,6 @@ public final class PaymentSigner {
     }
 
     public static String urlEncodeAscii(String value) {
-        return URLEncoder.encode(value, StandardCharsets.US_ASCII);
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

@@ -84,7 +84,7 @@ public class SecurityConfig {
                                 "/api/payments/**",
                                 "/api/users/addresses/**",
                                 "/api/users/orders/**",
-                                "/api/shipping-methods/**"
+                                "/api/after-sales/**"
                         ).hasRole("CUSTOMER")
 
                         // 4. Ghi sản phẩm: ADMIN

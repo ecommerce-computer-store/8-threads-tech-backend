@@ -1,9 +1,12 @@
+
 package threads.tech.service.payment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
+
 import threads.tech.dto.response.payment.PaymentMethodResponse;
 import threads.tech.repository.OrderRepository;
 import threads.tech.repository.OrderStatusHistoryRepository;
@@ -13,16 +16,14 @@ import threads.tech.service.audit.AuditService;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class PaymentServiceMethodsTest {
 
     private final VnpayGateway vnpay = mock(VnpayGateway.class);
     private final MomoGateway momo = mock(MomoGateway.class);
+
     private PaymentService service;
 
     @BeforeEach
@@ -36,7 +37,8 @@ class PaymentServiceMethodsTest {
                 momo,
                 mock(PlatformTransactionManager.class),
                 mock(ApplicationEventPublisher.class),
-                mock(AuditService.class)
+                mock(AuditService.class),
+                new JsonUtil(new ObjectMapper())
         );
     }
 
@@ -48,10 +50,23 @@ class PaymentServiceMethodsTest {
     @Test
     void vnpayKhaDungKhiCoCauHinh() {
         when(vnpay.isConfigured()).thenReturn(false);
+
         assertFalse(service.isAvailable("VNPAY"));
 
         when(vnpay.isConfigured()).thenReturn(true);
+
         assertTrue(service.isAvailable("VNPAY"));
+    }
+
+    @Test
+    void momoKhaDungKhiCoCauHinh() {
+        when(momo.isConfigured()).thenReturn(false);
+
+        assertFalse(service.isAvailable("MOMO"));
+
+        when(momo.isConfigured()).thenReturn(true);
+
+        assertTrue(service.isAvailable("MOMO"));
     }
 
     @Test
@@ -68,9 +83,40 @@ class PaymentServiceMethodsTest {
         List<PaymentMethodResponse> methods = service.getMethods();
 
         assertEquals(3, methods.size());
+
         assertEquals("COD", methods.get(0).getCode());
         assertTrue(methods.get(0).isEnabled());
+
+        assertEquals("VNPAY", methods.get(1).getCode());
         assertTrue(methods.get(1).isEnabled());
+
+        assertEquals("MOMO", methods.get(2).getCode());
+        assertFalse(methods.get(2).isEnabled());
+    }
+
+    @Test
+    void danhSachCaHaiCongThanhToanDeuKhaDung() {
+        when(vnpay.isConfigured()).thenReturn(true);
+        when(momo.isConfigured()).thenReturn(true);
+
+        List<PaymentMethodResponse> methods = service.getMethods();
+
+        assertEquals(3, methods.size());
+        assertTrue(methods.get(0).isEnabled());
+        assertTrue(methods.get(1).isEnabled());
+        assertTrue(methods.get(2).isEnabled());
+    }
+
+    @Test
+    void danhSachCaHaiCongThanhToanChuaCauHinh() {
+        when(vnpay.isConfigured()).thenReturn(false);
+        when(momo.isConfigured()).thenReturn(false);
+
+        List<PaymentMethodResponse> methods = service.getMethods();
+
+        assertEquals(3, methods.size());
+        assertTrue(methods.get(0).isEnabled());
+        assertFalse(methods.get(1).isEnabled());
         assertFalse(methods.get(2).isEnabled());
     }
 }

@@ -38,4 +38,8 @@ public class Category extends AuditableEntity {
 
     @Column(nullable = false, length = 20)
     private String status;
+
+    @Column(name = "warranty_months", nullable = false)
+    @Builder.Default
+    private Integer warrantyMonths = 3;
 }

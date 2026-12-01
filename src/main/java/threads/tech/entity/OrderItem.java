@@ -48,4 +48,8 @@ public class OrderItem extends CreatedAtEntity {
 
     @Column(name = "line_total", nullable = false, precision = 15, scale = 2)
     private BigDecimal lineTotal;
+
+    /** Số tháng bảo hành chụp lúc đặt hàng */
+    @Column(name = "warranty_months")
+    private Integer warrantyMonths;
 }
