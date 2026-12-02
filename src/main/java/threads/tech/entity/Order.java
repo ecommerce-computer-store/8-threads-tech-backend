@@ -103,6 +103,11 @@ public class Order extends AuditableEntity {
     @Column(name = "stock_released_at")
     private LocalDateTime stockReleasedAt;
 
+    // Shop xác nhận đã giao (ADMIN chuyển DELIVERED)
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
+
+    // Khách xác nhận đã nhận (bấm nút hoặc tự xác nhận sau 3 ngày); hạn đổi trả tính từ mốc này
     @Column(name = "received_at")
     private LocalDateTime receivedAt;
 

@@ -2,6 +2,7 @@ package threads.tech.repository;
 
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -92,5 +93,16 @@ public interface AfterSalesRequestRepository
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to,
             Pageable pageable
+    );
+
+    Optional<AfterSalesRequest> findByIdAndUser_EmailIgnoreCase(
+            Long id,
+            String email
+    );
+
+    // Danh sách yêu cầu của CUSTOMER, JOIN sẵn order + orderItem để tránh N+1
+    @EntityGraph(attributePaths = {"order", "orderItem"})
+    List<AfterSalesRequest> findByUser_EmailIgnoreCaseOrderByCreatedAtDesc(
+            String email
     );
 }

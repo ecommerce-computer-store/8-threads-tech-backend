@@ -32,6 +32,10 @@ public interface OrderMapper {
     @Mapping(target = "deliveryAddress", expression = "java(formatDeliveryAddress(order))")
     @Mapping(target = "totalQuantity", ignore = true)
     @Mapping(target = "items", ignore = true)
+    @Mapping(target = "canCancel", ignore = true)
+    @Mapping(target = "received", ignore = true)
+    @Mapping(target = "canConfirmReceived", ignore = true)
+    @Mapping(target = "autoReceiveAt", ignore = true)
     UserOrderResponse toResponseWithoutItems(Order order);
 
     @Mapping(target = "productId", source = "product.id")

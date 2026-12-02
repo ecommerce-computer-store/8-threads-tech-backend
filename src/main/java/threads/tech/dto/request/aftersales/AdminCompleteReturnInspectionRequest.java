@@ -16,4 +16,7 @@ public class AdminCompleteReturnInspectionRequest {
     @NotNull(message = "Vui lòng nhập số lượng được chấp nhận")
     @Positive(message = "Số lượng được chấp nhận phải lớn hơn 0")
     private Integer acceptedQuantity;
+
+    private Long targetVariantId;
+
 }

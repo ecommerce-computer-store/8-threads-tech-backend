@@ -206,7 +206,7 @@ public class OrderService {
                         stock == 0
                                 ? "Sản phẩm đã hết hàng: " + product.getName()
                                 : "Sản phẩm " + product.getName()
-                                        + " chỉ còn " + stock + " trong kho"
+                                + " chỉ còn " + stock + " trong kho"
                 );
             }
 
@@ -377,6 +377,38 @@ public class OrderService {
         return mapToOrderResponse(order, items);
     }
 
+    /**
+     * Khách bấm "Đã nhận hàng". Bấm lại khi đã xác nhận thì trả kết quả hiện tại.
+     */
+    @Transactional
+    public OrderResponse confirmReceived(String email, String orderCode) {
+        User user = getUser(email);
+
+        Order order = orderRepository
+                .findByOrderCodeAndUserIdForUpdate(orderCode, user.getId())
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(ErrorCode.ORDER_NOT_FOUND));
+
+        List<OrderItem> items = orderItemRepository.findByOrder_Id(order.getId());
+
+        if (OrderReceiptPolicy.isReceived(order)) {
+            return mapToOrderResponse(order, items);
+        }
+
+        if (!OrderReceiptPolicy.canConfirmReceived(order)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                    "Chỉ xác nhận đã nhận hàng khi đơn đã được giao");
+        }
+
+        order.setReceivedAt(LocalDateTime.now());
+        recordHistory(order, order.getStatus(), order.getStatus(), user, "Khách xác nhận đã nhận hàng");
+        auditService.log(user, "ORDER", "CONFIRM_RECEIVED", "SUCCESS", false,
+                "orders", String.valueOf(order.getId()),
+                "Khách xác nhận đã nhận đơn hàng " + order.getOrderCode());
+
+        return mapToOrderResponse(order, items);
+    }
+
     // =========================================================
     // Truy vấn
     // =========================================================
@@ -509,9 +541,10 @@ public class OrderService {
 
             order.setStatus(newStatus);
 
-            // Chỉ ghi nhận thời điểm nhận hàng nếu chưa có
-            if ("DELIVERED".equals(newStatus) && order.getReceivedAt() == null) {
-                order.setReceivedAt(LocalDateTime.now());
+            // Shop giao xong: chỉ ghi thời điểm giao.
+            // receivedAt do khách bấm "Đã nhận hàng" hoặc OrderAutoReceiveJob ghi sau 3 ngày.
+            if ("DELIVERED".equals(newStatus) && order.getDeliveredAt() == null) {
+                order.setDeliveredAt(LocalDateTime.now());
             }
 
             recordHistory(order, oldStatus, newStatus, admin, note);
@@ -803,6 +836,12 @@ public class OrderService {
                 .paymentStatus(order.getPaymentStatus())
                 .canCancel(STATUS_PENDING.equals(order.getStatus()))
                 .canPay(isPayable(order))
+                .statusLabel(OrderReceiptPolicy.statusLabel(order))
+                .deliveredAt(order.getDeliveredAt())
+                .receivedAt(order.getReceivedAt())
+                .received(OrderReceiptPolicy.isReceived(order))
+                .canConfirmReceived(OrderReceiptPolicy.canConfirmReceived(order))
+                .autoReceiveAt(OrderReceiptPolicy.autoReceiveAt(order))
                 .paymentDeadline(order.getPaymentDeadline())
                 .customerName(order.getCustomerName())
                 .customerEmail(order.getCustomerEmail())

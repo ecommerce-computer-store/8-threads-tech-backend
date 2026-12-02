@@ -14,6 +14,7 @@ import threads.tech.entity.OrderItem;
 import threads.tech.entity.User;
 import threads.tech.entity.UserAddress;
 import threads.tech.mapper.OrderMapper;
+import threads.tech.service.order.OrderReceiptPolicy;
 import threads.tech.mapper.UserAddressMapper;
 import threads.tech.mapper.UserMapper;
 import threads.tech.repository.OrderItemRepository;
@@ -209,7 +210,15 @@ public class UserProfileService {
 
     private UserOrderResponse toOrderResponse(Order order) {
         List<OrderItem> items = orderItemRepository.findByOrder_Id(order.getId());
-        return orderMapper.toResponse(order, items);
+        UserOrderResponse response = orderMapper.toResponse(order, items);
+
+        // Khách tự hủy khi shop chưa xác nhận; "Đã nhận hàng" sau khi shop giao
+        response.setCanCancel("PENDING".equals(order.getStatus()));
+        response.setStatusLabel(OrderReceiptPolicy.statusLabel(order));
+        response.setReceived(OrderReceiptPolicy.isReceived(order));
+        response.setCanConfirmReceived(OrderReceiptPolicy.canConfirmReceived(order));
+        response.setAutoReceiveAt(OrderReceiptPolicy.autoReceiveAt(order));
+        return response;
     }
 
     /** Tra mã tỉnh/xã, kiểm tra xã thuộc tỉnh, rồi lưu cả mã lẫn tên. Địa giới mới không có quận/huyện. */

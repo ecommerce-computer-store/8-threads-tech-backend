@@ -1,3 +1,4 @@
+
 package threads.tech.dto.request.aftersales;
 
 import lombok.*;
@@ -17,9 +18,6 @@ public class CreateExchangeRequest {
     private Long orderItemId;
 
     private Integer quantity;
-
-    // Variant khách muốn đổi sang
-    private Long targetVariantId;
 
     private String reasonCode;
 

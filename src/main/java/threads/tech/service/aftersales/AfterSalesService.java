@@ -167,6 +167,7 @@ public class AfterSalesService {
         return mapToResponse(afterSalesRequest);
     }
 
+
     @Transactional
     public AfterSalesRequestResponse createExchangeRequest(
             String email,
@@ -234,40 +235,14 @@ public class AfterSalesService {
         // 7. Không cho phép có yêu cầu RETURN/EXCHANGE đang xử lý
         validateNoOpenRequest(orderItem);
 
-        // 8. Kiểm tra số lượng đổi/trả còn lại
+        // 8. Kiểm tra số lượng đổi còn lại
         validateRequestedQuantity(orderItem, request.getQuantity());
 
-        // 9. Khóa variant khách muốn nhận
-        ProductVariant targetVariant = productVariantRepository
-                .findByIdForUpdate(request.getTargetVariantId())
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.ITEM_UNAVAILABLE,
-                                "Không tìm thấy variant muốn đổi"
-                        ));
-
-        // 10. Kiểm tra variant còn hoạt động
-        if (!"ACTIVE".equals(targetVariant.getStatus())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Variant đổi hàng hiện không hoạt động"
-            );
-        }
-
-        // 11. Kiểm tra variant còn đủ hàng cho số lượng yêu cầu
-        if (targetVariant.getStockQuantity() == null
-                || targetVariant.getStockQuantity() < request.getQuantity()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Variant đổi hàng không đủ số lượng tồn kho"
-            );
-        }
-
-        // 12. Kiểm tra lý do
+        // 9. Kiểm tra lý do
         AfterSalesConstants.ReasonCode reasonCode =
                 parseReasonCode(request.getReasonCode());
 
-        // 13. Tạo yêu cầu EXCHANGE
+        // 10. Tạo yêu cầu EXCHANGE
         AfterSalesRequest afterSalesRequest = AfterSalesRequest.builder()
                 .requestCode(generateExchangeRequestCode())
                 .type(AfterSalesConstants.Type.EXCHANGE)
@@ -282,17 +257,9 @@ public class AfterSalesService {
                 .attachments(new ArrayList<>())
                 .build();
 
-        // 14. Tạo thông tin variant muốn đổi
-        AfterSalesExchange exchange = AfterSalesExchange.builder()
-                .request(afterSalesRequest)
-                .targetVariant(targetVariant)
-                .build();
-
-        afterSalesRequest.setExchange(exchange);
-
         afterSalesRequestRepository.save(afterSalesRequest);
 
-        // 15. Upload ảnh minh chứng
+        // 11. Upload ảnh minh chứng
         for (MultipartFile image : request.getImages()) {
             ProductImageUploadResponse uploaded =
                     cloudinaryUploadService.uploadImage(
@@ -315,7 +282,7 @@ public class AfterSalesService {
             afterSalesRequest.getAttachments().add(attachment);
         }
 
-        // 16. Lưu lịch sử trạng thái
+        // 12. Lưu lịch sử trạng thái
         statusHistoryRepository.save(
                 AfterSalesStatusHistory.builder()
                         .request(afterSalesRequest)
@@ -348,13 +315,6 @@ public class AfterSalesService {
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST,
                     "Vui lòng chọn sản phẩm cần đổi"
-            );
-        }
-
-        if (request.getTargetVariantId() == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng chọn variant muốn đổi"
             );
         }
 

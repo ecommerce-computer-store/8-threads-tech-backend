@@ -3,8 +3,11 @@ package threads.tech.service.aftersales;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import threads.tech.common.constant.AfterSalesConstants;
@@ -17,10 +20,8 @@ import threads.tech.dto.response.aftersales.AdminExchangePricePreviewResponse;
 import threads.tech.entity.*;
 import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
-import threads.tech.repository.AfterSalesRequestRepository;
-import threads.tech.repository.AfterSalesStatusHistoryRepository;
-import threads.tech.repository.ProductVariantRepository;
-import threads.tech.repository.UserRepository;
+import threads.tech.repository.*;
+import threads.tech.service.EmailService;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -29,12 +30,16 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AdminAfterSalesService {
 
     private final UserRepository userRepository;
     private final AfterSalesRequestRepository afterSalesRequestRepository;
     private final AfterSalesStatusHistoryRepository statusHistoryRepository;
     private final ProductVariantRepository productVariantRepository;
+    private final AfterSalesExchangeRepository afterSalesExchangeRepository;
+
+    private final EmailService emailService;
 
     // ==================== RETURN ====================
 
@@ -132,9 +137,12 @@ public class AdminAfterSalesService {
                         : "ADMIN chấp nhận yêu cầu RETURN"
         );
 
-        return mapToResponse(
-                afterSalesRequestRepository.save(request)
-        );
+        AfterSalesRequest saved =
+                afterSalesRequestRepository.save(request);
+
+        sendAfterSalesEmailAfterCommit(saved, true);
+
+        return mapToResponse(saved);
     }
 
     // 4. ADMIN từ chối RETURN
@@ -174,9 +182,12 @@ public class AdminAfterSalesService {
                 "ADMIN từ chối yêu cầu RETURN: " + rejectReason.trim()
         );
 
-        return mapToResponse(
-                afterSalesRequestRepository.save(request)
-        );
+        AfterSalesRequest saved =
+                afterSalesRequestRepository.save(request);
+
+        sendAfterSalesEmailAfterCommit(saved, false);
+
+        return mapToResponse(saved);
     }
 
     // ==================== COMMON ====================
@@ -347,7 +358,12 @@ public class AdminAfterSalesService {
                         : "ADMIN chấp nhận yêu cầu EXCHANGE"
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        AfterSalesRequest saved =
+                afterSalesRequestRepository.save(request);
+
+        sendAfterSalesEmailAfterCommit(saved, true);
+
+        return mapToResponse(saved);
     }
 
     // 4. ADMIN từ chối EXCHANGE
@@ -387,7 +403,12 @@ public class AdminAfterSalesService {
                 "ADMIN từ chối yêu cầu EXCHANGE: " + rejectReason.trim()
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        AfterSalesRequest saved =
+                afterSalesRequestRepository.save(request);
+
+        sendAfterSalesEmailAfterCommit(saved, false);
+
+        return mapToResponse(saved);
     }
 
     // 5. ADMIN xác nhận đã nhận sản phẩm khách gửi về
@@ -499,6 +520,7 @@ public class AdminAfterSalesService {
             @Valid AdminCompleteReturnInspectionRequest inspectRequest
     ) {
         User admin = getAdminUser(adminEmail);
+
         AfterSalesRequest request = getExchangeRequestForUpdate(id);
 
         if (request.getStatus() != AfterSalesConstants.RequestStatus.INSPECTING) {
@@ -530,17 +552,17 @@ public class AdminAfterSalesService {
         // Kiểm tra tổng số lượng RETURN + EXCHANGE đã sử dụng
         validateAcceptedAfterSalesQuantity(request, acceptedQuantity);
 
-        AfterSalesExchange exchange = request.getExchange();
-
-        if (exchange == null || exchange.getTargetVariant() == null) {
+        // ADMIN bắt buộc phải chọn variant muốn đổi
+        if (inspectRequest.getTargetVariantId() == null) {
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST,
-                    "Không tìm thấy sản phẩm/phiên bản muốn đổi"
+                    "Vui lòng chọn phiên bản sản phẩm muốn đổi"
             );
         }
 
+        // Tìm và khóa variant
         ProductVariant targetVariant = productVariantRepository
-                .findByIdForUpdate(exchange.getTargetVariant().getId())
+                .findByIdForUpdate(inspectRequest.getTargetVariantId())
                 .orElseThrow(() ->
                         new BusinessException(
                                 ErrorCode.INVALID_REQUEST,
@@ -548,33 +570,55 @@ public class AdminAfterSalesService {
                         )
                 );
 
-        // Dùng chung công thức tính tiền với API preview
+        if (!"ACTIVE".equalsIgnoreCase(targetVariant.getStatus())) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Variant đổi hàng hiện không hoạt động"
+            );
+        }
+
+        if (targetVariant.getPrice() == null) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Phiên bản sản phẩm đổi chưa có giá"
+            );
+        }
+
+        // Tạm thời miễn phí vận chuyển.
+        // Cần thay bằng chính sách phí vận chuyển thực tế nếu có.
+        BigDecimal shippingFee = BigDecimal.ZERO;
+
+        // Tính tiền chênh lệch
         AdminExchangePricePreviewResponse preview = calculateExchangePrice(
                 request,
                 acceptedQuantity,
-                targetVariant
+                targetVariant,
+                shippingFee
         );
 
-        BigDecimal oldProductAmount = preview.getOldProductAmount();
-        BigDecimal oldVoucherDiscount = preview.getOldVoucherDiscount();
-        BigDecimal oldNetAmount = preview.getOldNetAmount();
-        BigDecimal newProductAmount = preview.getNewProductAmount();
         BigDecimal priceDifference = preview.getPriceDifference();
 
-        // Lưu snapshot giá tại thời điểm kiểm tra
-        exchange.setOldProductAmount(oldProductAmount);
-        exchange.setOldVoucherDiscount(oldVoucherDiscount);
-        exchange.setOldNetAmount(oldNetAmount);
-        exchange.setNewProductAmount(newProductAmount);
-        exchange.setPriceDifference(priceDifference);
+        // Tạo thông tin EXCHANGE vì CUSTOMER chưa tạo entity này
+        AfterSalesExchange exchange = AfterSalesExchange.builder()
+                .request(request)
+                .targetVariant(targetVariant)
+                .shippingFee(shippingFee)
+                .oldProductAmount(preview.getOldProductAmount())
+                .oldVoucherDiscount(preview.getOldVoucherDiscount())
+                .oldNetAmount(preview.getOldNetAmount())
+                .newProductAmount(preview.getNewProductAmount())
+                .priceDifference(priceDifference)
+                .paymentStatus(
+                        priceDifference.compareTo(BigDecimal.ZERO) > 0
+                                ? "PENDING"
+                                : "NOT_REQUIRED"
+                )
+                .build();
 
-        // Nếu không cần thanh toán thêm thì không phải chờ xác nhận thanh toán
-        exchange.setPaymentStatus(
-                priceDifference.compareTo(BigDecimal.ZERO) > 0
-                        ? "PENDING"
-                        : "NOT_REQUIRED"
-        );
+        // Lưu entity EXCHANGE
+        afterSalesExchangeRepository.save(exchange);
 
+        // Cập nhật yêu cầu
         request.setAcceptedQuantity(acceptedQuantity);
         request.setInspectedBy(admin);
         request.setInspectedAt(LocalDateTime.now());
@@ -651,14 +695,14 @@ public class AdminAfterSalesService {
     private AdminExchangePricePreviewResponse calculateExchangePrice(
             AfterSalesRequest request,
             Integer acceptedQuantity,
-            ProductVariant targetVariant
+            ProductVariant targetVariant,
+            BigDecimal shippingFee
     ) {
         BigDecimal oldUnitPrice = request.getOrderItem().getUnitPrice();
 
         BigDecimal oldProductAmount = oldUnitPrice
                 .multiply(BigDecimal.valueOf(acceptedQuantity));
 
-        // Phân bổ voucher theo tỷ lệ giá trị sản phẩm cũ / subtotal đơn hàng
         BigDecimal oldVoucherDiscount = BigDecimal.ZERO;
 
         Order order = request.getOrder();
@@ -683,7 +727,6 @@ public class AdminAfterSalesService {
         BigDecimal newProductAmount = newUnitPrice
                 .multiply(BigDecimal.valueOf(acceptedQuantity));
 
-        // Không hoàn tiền nếu sản phẩm mới rẻ hơn
         BigDecimal priceDifference = newProductAmount
                 .subtract(oldNetAmount)
                 .max(BigDecimal.ZERO)
@@ -701,18 +744,21 @@ public class AdminAfterSalesService {
                 .newUnitPrice(newUnitPrice)
                 .newProductAmount(newProductAmount)
                 .priceDifference(priceDifference)
-                .shippingFee(request.getExchange().getShippingFee())
+                .shippingFee(shippingFee)
                 .availableStock(targetVariant.getStockQuantity())
                 .targetVariantStatus(targetVariant.getStatus())
                 .build();
     }
 
     // API xem trước giá đổi hàng, không lưu dữ liệu và không trừ kho
+
     @Transactional(readOnly = true)
     public AdminExchangePricePreviewResponse previewExchangePrice(
             Long id,
             Integer acceptedQuantity,
-            Long targetVariantId) {
+            Long targetVariantId
+    ) {
+        // 1. Tìm yêu cầu EXCHANGE
         AfterSalesRequest request = afterSalesRequestRepository
                 .findById(id)
                 .filter(item ->
@@ -725,6 +771,7 @@ public class AdminAfterSalesService {
                         )
                 );
 
+        // 2. Chỉ preview khi đang kiểm tra
         if (request.getStatus() != AfterSalesConstants.RequestStatus.INSPECTING) {
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST,
@@ -732,6 +779,7 @@ public class AdminAfterSalesService {
             );
         }
 
+        // 3. Kiểm tra số lượng
         if (acceptedQuantity == null
                 || acceptedQuantity <= 0
                 || acceptedQuantity > request.getQuantity()) {
@@ -741,20 +789,35 @@ public class AdminAfterSalesService {
             );
         }
 
-        // Kiểm tra tổng số lượng RETURN + EXCHANGE đã sử dụng
+        // 4. Kiểm tra tổng số lượng RETURN + EXCHANGE đã sử dụng
         validateAcceptedAfterSalesQuantity(request, acceptedQuantity);
 
-        AfterSalesExchange exchange = request.getExchange();
-
-        if (exchange == null || exchange.getTargetVariant() == null) {
+        // 5. Kiểm tra variant ADMIN chọn
+        if (targetVariantId == null) {
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST,
-                    "Không tìm thấy sản phẩm/phiên bản muốn đổi"
+                    "Vui lòng chọn variant muốn đổi"
             );
         }
 
-        ProductVariant targetVariant = exchange.getTargetVariant();
+        ProductVariant targetVariant = productVariantRepository
+                .findById(targetVariantId)
+                .orElseThrow(() ->
+                        new BusinessException(
+                                ErrorCode.ITEM_UNAVAILABLE,
+                                "Không tìm thấy sản phẩm/phiên bản muốn đổi"
+                        )
+                );
 
+        // 6. Kiểm tra variant hoạt động
+        if (!"ACTIVE".equals(targetVariant.getStatus())) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Variant đổi hàng hiện không hoạt động"
+            );
+        }
+
+        // 7. Kiểm tra giá
         if (targetVariant.getPrice() == null) {
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST,
@@ -762,10 +825,14 @@ public class AdminAfterSalesService {
             );
         }
 
+        // 8. Tính giá đổi hàng
+        BigDecimal shippingFee = BigDecimal.ZERO;
+
         return calculateExchangePrice(
                 request,
                 acceptedQuantity,
-                targetVariant
+                targetVariant,
+                shippingFee
         );
     }
 
@@ -1050,20 +1117,36 @@ public class AdminAfterSalesService {
             );
         }
 
+        Integer acceptedQuantity = inspectRequest.getAcceptedQuantity();
+
+        if (acceptedQuantity == null
+                || acceptedQuantity <= 0
+                || acceptedQuantity > request.getQuantity()) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Số lượng được chấp nhận phải lớn hơn 0 và không vượt quá số lượng yêu cầu"
+            );
+        }
+
+        // Kiểm tra tổng số lượng RETURN + EXCHANGE đã sử dụng
+        validateAcceptedAfterSalesQuantity(request, acceptedQuantity);
+
         AfterSalesConstants.RequestStatus oldStatus = request.getStatus();
 
+        request.setAcceptedQuantity(acceptedQuantity);
         request.setInspectedBy(admin);
         request.setInspectedAt(LocalDateTime.now());
         request.setInspectionNote(inspectRequest.getInspectionNote().trim());
 
+        // Bước tiếp theo: ADMIN nhập thông tin chuyển khoản (RefundApprovalService)
         request.setStatus(
-                AfterSalesConstants.RequestStatus.WAITING_REFUND_APPROVAL
+                AfterSalesConstants.RequestStatus.WAITING_REFUND_INFO
         );
 
         saveHistory(
                 request,
                 oldStatus.name(),
-                AfterSalesConstants.RequestStatus.WAITING_REFUND_APPROVAL.name(),
+                AfterSalesConstants.RequestStatus.WAITING_REFUND_INFO.name(),
                 admin,
                 inspectRequest.getInspectionNote().trim()
         );
@@ -1244,5 +1327,48 @@ public class AdminAfterSalesService {
         );
 
         return mapToResponse(afterSalesRequestRepository.save(request));
+    }
+
+    // Gửi email sau khi database commit thành công
+    private void sendAfterSalesEmailAfterCommit(
+            AfterSalesRequest request,
+            boolean approved
+    ) {
+        String email = request.getUser().getEmail();
+        String requestCode = request.getRequestCode();
+        String requestType = request.getType().name();
+        String rejectReason = request.getRejectReason();
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            if (approved) {
+                                emailService.sendAfterSalesApproved(
+                                        email,
+                                        requestCode,
+                                        requestType
+                                );
+                            } else {
+                                emailService.sendAfterSalesRejected(
+                                        email,
+                                        requestCode,
+                                        requestType,
+                                        rejectReason
+                                );
+                            }
+                        } catch (Exception ex) {
+                            // Database đã commit, không làm API thất bại
+                            // chỉ vì gửi email không thành công.
+                            log.error(
+                                    "Không thể gửi email hậu mãi cho request {}",
+                                    requestCode,
+                                    ex
+                            );
+                        }
+                    }
+                }
+        );
     }
 }
