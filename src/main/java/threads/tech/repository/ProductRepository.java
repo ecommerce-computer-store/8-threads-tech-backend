@@ -12,6 +12,7 @@ import threads.tech.dto.response.product.ProductCardRow;
 import threads.tech.entity.Product;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpecificationExecutor<Product> {
@@ -351,4 +352,14 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     @EntityGraph(attributePaths = {"category", "brand"})
     Optional<Product> findBySlugAndStatus(String slug, String status);
+
+    @Query(value = """
+        SELECT p.*
+        FROM products p
+        WHERE p.status = 'ACTIVE'
+          AND LOWER(CONCAT(p.name, ' ', p.specifications))
+              LIKE LOWER(CONCAT('%', :keyword, '%'))
+        ORDER BY p.name
+        """, nativeQuery = true)
+    List<Product> searchActiveByKeyword(@Param("keyword") String keyword, Pageable pageable);
 }
