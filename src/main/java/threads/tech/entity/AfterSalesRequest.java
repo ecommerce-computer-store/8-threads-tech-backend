@@ -54,8 +54,11 @@ public class AfterSalesRequest extends AuditableEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(nullable = false)
+    @Column(name = "quantity", nullable = false)
     private Integer quantity;
+
+    @Column(name = "accepted_quantity")
+    private Integer acceptedQuantity;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "reason_code", length = 50)
@@ -151,4 +154,13 @@ public class AfterSalesRequest extends AuditableEntity {
             fetch = FetchType.LAZY
     )
     private AfterSalesRefund refund;
+
+    // Thông tin riêng của yêu cầu EXCHANGE
+    @OneToOne(
+            mappedBy = "request",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true,
+            fetch = FetchType.LAZY
+    )
+    private AfterSalesExchange exchange;
 }
