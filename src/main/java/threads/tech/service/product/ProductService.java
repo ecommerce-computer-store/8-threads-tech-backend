@@ -2,6 +2,7 @@ package threads.tech.service.product;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import threads.tech.dto.request.product.ProductRequest;
@@ -15,6 +16,7 @@ import threads.tech.mapper.ProductMapper;
 import threads.tech.mapper.ProductVariantMapper;
 import threads.tech.repository.*;
 
+import java.math.BigDecimal;
 import java.util.*;
 
 @Service
@@ -355,5 +357,60 @@ public class ProductService {
         return status == null || status.isBlank()
                 ? "ACTIVE"
                 : status;
+    }
+
+    public record ProductDto(
+            Long id,
+            String name,
+            BigDecimal price,
+            Map<String, Object> specifications,
+            int stockQuantity,
+            boolean inStock,
+            String url
+    ) {}
+
+    @Transactional(readOnly = true)
+    public List<ProductDto> searchForChatbot(String keyword, int limit) {
+        if (keyword == null || keyword.isBlank()) {
+            return List.of();
+        }
+
+        return productRepository
+                .searchActiveByKeyword(keyword.trim(), PageRequest.of(0, limit))
+                .stream()
+                .filter(product -> "ACTIVE".equalsIgnoreCase(product.getStatus()))
+                .map(this::toChatbotDto)
+                .toList();
+    }
+
+    private ProductDto toChatbotDto(Product product) {
+        BigDecimal lowestPrice = null;
+        int stockQuantity = 0;
+
+        for (ProductVariant variant : product.getVariants()) {
+            if (!"ACTIVE".equalsIgnoreCase(variant.getStatus())) {
+                continue;
+            }
+
+            BigDecimal price = variant.getPrice();
+            if (price != null && (lowestPrice == null || price.compareTo(lowestPrice) < 0)) {
+                lowestPrice = price;
+            }
+
+            Integer quantity = variant.getStockQuantity();
+            if (quantity != null) {
+                stockQuantity += quantity;
+            }
+        }
+
+        return new ProductDto(
+                product.getId(),
+                product.getName(),
+                lowestPrice,
+                product.getSpecifications(),
+                stockQuantity,
+                stockQuantity > 0,
+                "/products/" + product.getId()
+        );
     }
 }

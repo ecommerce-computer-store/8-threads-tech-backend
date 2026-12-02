@@ -22,6 +22,7 @@ import threads.tech.dto.response.order.AdminOrderListItemResponse;
 import threads.tech.dto.response.order.OrderItemResponse;
 import threads.tech.dto.response.order.OrderResponse;
 import threads.tech.entity.*;
+import threads.tech.exception.AuthenticationRequiredException;
 import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
 import threads.tech.exception.ResourceNotFoundException;
@@ -40,6 +41,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -83,6 +85,35 @@ public class OrderService {
     private final CouponService couponService;
     private final LocationService locationService;
     private final AuditService auditService;
+
+    public record OrderStatusDto(
+            String orderCode,
+            String status,
+            BigDecimal totalAmount,
+            LocalDateTime createdAt
+    ) {}
+
+    @Transactional(readOnly = true)
+    public Optional<OrderStatusDto> findByCodeOfUser(String orderCode, Long userId) {
+        requireUserId(userId);
+        return orderRepository.findByOrderCodeAndUser_Id(orderCode, userId)
+                .map(this::toOrderStatusDto);
+    }
+
+    private void requireUserId(Long userId) {
+        if (userId == null) {
+            throw new AuthenticationRequiredException();
+        }
+    }
+
+    private OrderStatusDto toOrderStatusDto(Order order) {
+        return new OrderStatusDto(
+                order.getOrderCode(),
+                order.getStatus(),
+                order.getTotalAmount(),
+                order.getCreatedAt()
+        );
+    }
 
     @Value("${payment.deadline-minutes:15}")
     private int paymentDeadlineMinutes;
@@ -868,5 +899,3 @@ public class OrderService {
     /** Một dòng đặt hàng, dùng chung cho đặt từ giỏ và mua ngay */
     private record OrderLine(Long variantId, Integer quantity, String selectedOptions) {}
 }
-
-

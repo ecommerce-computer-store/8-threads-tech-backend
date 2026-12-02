@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public record ChatRequest(
-        @NotBlank @Size(max = 1000) String message,
-        @NotBlank @Size(max = 100) String conversationId) {
-}
+        @NotBlank(message = "Tin nhắn không được để trống")
+        @Size(max = 500, message = "Tin nhắn tối đa 500 ký tự")
+        String message
+) {}

@@ -10,10 +10,12 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import threads.tech.entity.Order;
 import threads.tech.entity.OrderItem;
 import threads.tech.entity.OrderStatusHistory;
 import threads.tech.entity.ProductVariant;
+import threads.tech.exception.AuthenticationRequiredException;
 import threads.tech.repository.*;
 import threads.tech.service.coupon.CouponService;
 import threads.tech.service.order.OrderService;
@@ -108,4 +110,21 @@ class OrderServiceExpireTest {
 
         assertEquals(5, variant.getStockQuantity());
     }
+
+    @Test
+    void chatbotOrderLookupRequiresUserId() {
+        assertThrows(AuthenticationRequiredException.class,
+                () -> orderService.findByCodeOfUser("ORD-1", null));
+        verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    void chatbotOrderLookupIsScopedToUser() {
+        when(orderRepository.findByOrderCodeAndUser_Id("ORD-OTHER", 7L))
+                .thenReturn(Optional.empty());
+
+        assertTrue(orderService.findByCodeOfUser("ORD-OTHER", 7L).isEmpty());
+        verify(orderRepository).findByOrderCodeAndUser_Id("ORD-OTHER", 7L);
+    }
+
 }
