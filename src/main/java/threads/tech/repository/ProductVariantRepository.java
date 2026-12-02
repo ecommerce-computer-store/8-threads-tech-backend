@@ -39,4 +39,10 @@ public interface ProductVariantRepository
     List<VariantRow> findVariantRows(@Param("ids") List<Long> ids);
 
     long countByStatusAndStockQuantityLessThan(String status, Integer threshold);
+
+    boolean existsByIdAndStatusAndStockQuantityGreaterThan(
+            Long id,
+            String status,
+            Integer stockQuantity
+    );
 }

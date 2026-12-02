@@ -18,8 +18,13 @@ public final class AfterSalesConstants {
         WAITING_RETURN,
         RECEIVED,
         INSPECTING,
+
+        WAITING_REFUND_INFO,
         WAITING_REFUND_APPROVAL,
         REFUND_REJECTED,
+
+        WAITING_EXCHANGE,
+
         COMPLETED,
         CANCELLED
     }

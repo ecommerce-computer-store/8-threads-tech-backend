@@ -6,10 +6,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import threads.tech.common.api.ApiResponse;
-import threads.tech.dto.request.aftersales.AdminApproveReturnRequest;
-import threads.tech.dto.request.aftersales.AdminInspectReturnRequest;
-import threads.tech.dto.request.aftersales.AdminReceiveReturnRequest;
-import threads.tech.dto.request.aftersales.AdminRejectReturnRequest;
+import threads.tech.dto.request.aftersales.*;
 import threads.tech.dto.response.aftersales.AdminAfterSalesRequestResponse;
 import threads.tech.service.aftersales.AdminAfterSalesService;
 
@@ -114,7 +111,7 @@ public class AdminAfterSalesController {
     @PutMapping("/{id}/complete-inspection")
     public ApiResponse<AdminAfterSalesRequestResponse> completeInspection(
             @PathVariable Long id,
-            @Valid @RequestBody AdminInspectReturnRequest request,
+            @Valid @RequestBody AdminCompleteReturnInspectionRequest request,
             Authentication authentication
     ) {
         return ApiResponse.success(
