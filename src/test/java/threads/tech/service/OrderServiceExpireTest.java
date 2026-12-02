@@ -15,6 +15,7 @@ import threads.tech.entity.OrderItem;
 import threads.tech.entity.OrderStatusHistory;
 import threads.tech.entity.ProductVariant;
 import threads.tech.repository.*;
+import threads.tech.service.coupon.CouponService;
 import threads.tech.service.order.OrderService;
 import threads.tech.service.payment.PaymentService;
 
@@ -43,6 +44,7 @@ class OrderServiceExpireTest {
     @Mock PaymentRepository paymentRepository;
     @Mock CacheManager cacheManager;
     @Mock PaymentService paymentService;
+    @Mock CouponService couponService;
     @Mock ApplicationEventPublisher eventPublisher;
 
     @InjectMocks

@@ -330,7 +330,11 @@ public class PaymentService {
             payment.setProviderTransactionId(transactionId);
             payment.setPaidAt(LocalDateTime.now());
 
-            if (ORDER_PENDING_PAYMENT.equals(order.getStatus())) {
+            boolean paymentWindowOpen = order.getPaymentDeadline() != null
+                    && LocalDateTime.now().isBefore(order.getPaymentDeadline());
+            if (ORDER_PENDING_PAYMENT.equals(order.getStatus())
+                    && !PAYMENT_EXPIRED.equals(payment.getStatus())
+                    && paymentWindowOpen) {
                 payment.setStatus(PAYMENT_PAID);
                 order.setStatus(ORDER_PENDING);
                 order.setPaymentStatus(PAYMENT_PAID);
