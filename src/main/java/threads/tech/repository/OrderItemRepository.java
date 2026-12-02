@@ -50,4 +50,45 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
                                         @Param("from") LocalDateTime from,
                                         @Param("to") LocalDateTime to,
                                         Pageable pageable);
+
+    @Query("""
+        select i.product.category.id, i.product.category.name, sum(i.quantity), sum(i.lineTotal)
+        from OrderItem i
+        where i.order.status in :statuses and i.order.createdAt >= :from and i.order.createdAt < :to
+        group by i.product.category.id, i.product.category.name
+        order by sum(i.lineTotal) desc
+        """)
+    List<Object[]> summarizeByCategory(@Param("statuses") List<String> statuses,
+                                       @Param("from") LocalDateTime from,
+                                       @Param("to") LocalDateTime to);
+
+    @Query("""
+        select i.product.id, max(i.productName), max(i.productImageUrl),
+               i.product.category.id, max(i.product.category.name),
+               sum(i.quantity), sum(i.lineTotal)
+        from OrderItem i
+        where i.order.status in :statuses
+          and i.order.createdAt >= :from and i.order.createdAt < :to
+          and (:categoryId is null or i.product.category.id = :categoryId)
+        group by i.product.id, i.product.category.id
+        order by sum(i.lineTotal) desc
+        """)
+    List<Object[]> findTopProductsDetailed(@Param("statuses") List<String> statuses,
+                                           @Param("from") LocalDateTime from,
+                                           @Param("to") LocalDateTime to,
+                                           @Param("categoryId") Long categoryId,
+                                           Pageable pageable);
+
+    @Query("""
+        select i.product.id, sum(i.lineTotal)
+        from OrderItem i
+        where i.order.status in :statuses
+          and i.order.createdAt >= :from and i.order.createdAt < :to
+          and i.product.id in :productIds
+        group by i.product.id
+        """)
+    List<Object[]> sumRevenueByProductIds(@Param("statuses") List<String> statuses,
+                                          @Param("from") LocalDateTime from,
+                                          @Param("to") LocalDateTime to,
+                                          @Param("productIds") List<Long> productIds);
 }

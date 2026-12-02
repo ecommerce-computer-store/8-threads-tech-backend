@@ -87,6 +87,27 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
 
     List<Order> findTop5ByOrderByCreatedAtDesc();
 
+    // ===== Thống kê (Admin Statistics) =====
+    @Query("""
+        select o.status, count(o)
+        from Order o
+        where o.createdAt >= :from and o.createdAt < :to
+        group by o.status
+        """)
+    List<Object[]> countByStatusBetween(@Param("from") LocalDateTime from,
+                                        @Param("to") LocalDateTime to);
+
+    @Query("""
+        select o.paymentMethod, count(o), sum(o.totalAmount)
+        from Order o
+        where o.status in :statuses and o.createdAt >= :from and o.createdAt < :to
+        group by o.paymentMethod
+        order by sum(o.totalAmount) desc
+        """)
+    List<Object[]> summarizeByPaymentMethod(@Param("statuses") List<String> statuses,
+                                            @Param("from") LocalDateTime from,
+                                            @Param("to") LocalDateTime to);
+
     // ===== Quản lý khách hàng (Admin) =====
     @Query("""
         select o.user.id, count(o), sum(o.totalAmount), max(o.createdAt)
