@@ -35,7 +35,7 @@ public class AdminSettingsController {
 
     @PostMapping("/send-daily-report")
     public ApiResponse<Void> sendDailyReportNow() {
-        adminNotificationService.sendDailyReportNow();
-        return ApiResponse.success("Đã gửi báo cáo hằng ngày.", null);
+        String message = adminNotificationService.sendDailyReportNow();
+        return ApiResponse.success(message, null);
     }
 }

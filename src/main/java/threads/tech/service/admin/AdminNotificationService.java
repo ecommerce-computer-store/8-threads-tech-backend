@@ -268,7 +268,7 @@ public class AdminNotificationService {
     }
 
     @Transactional(readOnly = true)
-    public void sendDailyReportNow() {
+    public String sendDailyReportNow() {
         AdminNotificationSettings settings = settingsRepository.findFirstByOrderByIdAsc().orElse(null);
         if (settings == null) {
             throw new IllegalArgumentException("Chưa có cấu hình thông báo.");
@@ -279,10 +279,10 @@ public class AdminNotificationService {
             throw new IllegalArgumentException("Vui lòng bật và nhập ít nhất một Email hoặc Telegram Chat ID.");
         }
 
-        sendDailyReport(settings, LocalDate.now(), true);
+        return sendDailyReport(settings, LocalDate.now(), true);
     }
 
-    private void sendDailyReport(AdminNotificationSettings settings, LocalDate today, boolean failOnError) {
+    private String sendDailyReport(AdminNotificationSettings settings, LocalDate today, boolean failOnError) {
         List<String> emails = getEnabledEmails(settings);
         List<String> telegramTargets = getEnabledTelegramTargets(settings);
 
@@ -297,6 +297,7 @@ public class AdminNotificationService {
         long lowStockCount = productVariantRepository.countByStatusAndStockQuantityLessThan("ACTIVE", threshold);
 
         List<String> errors = new ArrayList<>();
+        List<String> sentTargets = new ArrayList<>();
 
         if (!emails.isEmpty()) {
             String subject = "[8ThreadsTech] Báo cáo kinh doanh ngày " + today;
@@ -324,6 +325,7 @@ public class AdminNotificationService {
             for (String email : emails) {
                 try {
                     emailService.sendHtml(email, subject, html);
+                    sentTargets.add("Email: " + email);
                 } catch (RuntimeException e) {
                     log.error("Không gửi được email thông báo tới {}: {}", email, e.getMessage());
                     errors.add("Email (" + email + "): " + e.getMessage());
@@ -351,6 +353,7 @@ public class AdminNotificationService {
             for (String chatId : telegramTargets) {
                 try {
                     telegramService.sendHtml(chatId, tgMessage);
+                    sentTargets.add("Telegram: " + chatId);
                 } catch (RuntimeException e) {
                     log.error("Không gửi được thông báo Telegram tới {}: {}", chatId, e.getMessage());
                     errors.add("Telegram (" + chatId + "): " + e.getMessage());
@@ -359,8 +362,12 @@ public class AdminNotificationService {
         }
 
         if (failOnError && !errors.isEmpty()) {
-            throw new IllegalStateException("Gửi báo cáo thất bại: " + String.join("; ", errors));
+            String partial = sentTargets.isEmpty() ? "" : " (Đã gửi được: " + String.join(", ", sentTargets) + ")";
+            throw new IllegalStateException("Gửi báo cáo thất bại: " + String.join("; ", errors) + partial);
         }
+        return sentTargets.isEmpty()
+                ? "Không có kênh nào được gửi."
+                : "Đã gửi báo cáo tới: " + String.join(", ", sentTargets);
     }
 
     private List<String> getEnabledEmails(AdminNotificationSettings settings) {
