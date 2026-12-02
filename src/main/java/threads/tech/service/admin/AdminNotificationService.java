@@ -14,6 +14,7 @@ import threads.tech.entity.Order;
 import threads.tech.entity.OrderItem;
 import threads.tech.entity.ProductVariant;
 import threads.tech.repository.AdminNotificationSettingsRepository;
+import threads.tech.repository.AuditLogRepository;
 import threads.tech.repository.OrderItemRepository;
 import threads.tech.repository.OrderRepository;
 import threads.tech.repository.ProductVariantRepository;
@@ -37,13 +38,17 @@ public class AdminNotificationService {
 
     private static final List<String> REVENUE_STATUSES = List.of("PENDING", "CONFIRMED", "SHIPPING", "DELIVERED");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter AUDIT_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     private final AdminNotificationSettingsRepository settingsRepository;
+    private final AuditLogRepository auditLogRepository;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final ProductVariantRepository productVariantRepository;
     private final EmailService emailService;
     private final TelegramService telegramService;
+
+    private volatile Long lastPolledAuditId;
 
     @Transactional(readOnly = true)
     public void notifyNewOrder(Order order, List<OrderItem> items, boolean paid) {
@@ -94,10 +99,11 @@ public class AdminNotificationService {
         }
 
         if (!telegramTargets.isEmpty()) {
+            String tgStatusLabel = paid ? "Đã thanh toán (" + tgEsc(order.getPaymentMethod()) + ")" : "Đơn hàng mới (COD)";
             StringBuilder tgItems = new StringBuilder();
             for (OrderItem item : items) {
                 tgItems.append("• ")
-                        .append(esc(item.getProductName()))
+                        .append(tgEsc(item.getProductName()))
                         .append(" × ").append(item.getQuantity())
                         .append(" — ").append(money(item.getLineTotal()))
                         .append("\n");
@@ -109,11 +115,11 @@ public class AdminNotificationService {
                     <b>SĐT:</b> %s
 
                     %s<b>Tổng cộng: %s</b>""".formatted(
-                    esc(order.getOrderCode()),
-                    statusLabel,
-                    esc(order.getCustomerName()),
-                    esc(order.getCustomerEmail()),
-                    esc(order.getCustomerPhone()),
+                    tgEsc(order.getOrderCode()),
+                    tgStatusLabel,
+                    tgEsc(order.getCustomerName()),
+                    tgEsc(order.getCustomerEmail()),
+                    tgEsc(order.getCustomerPhone()),
                     tgItems,
                     money(order.getTotalAmount())
             );
@@ -142,7 +148,7 @@ public class AdminNotificationService {
             if (variant != null && variant.getStockQuantity() < threshold) {
                 lowRows.add("<li><b>" + esc(item.getProductName()) + "</b> (SKU: " + esc(variant.getSku())
                         + ") — còn <b>" + variant.getStockQuantity() + "</b> sản phẩm</li>");
-                tgRows.add("• <b>" + esc(item.getProductName()) + "</b> (SKU: " + esc(variant.getSku())
+                tgRows.add("• <b>" + tgEsc(item.getProductName()) + "</b> (SKU: " + tgEsc(variant.getSku())
                         + ") — còn <b>" + variant.getStockQuantity() + "</b> sản phẩm");
             }
         }
@@ -189,7 +195,8 @@ public class AdminNotificationService {
             if (!emails.isEmpty()) {
                 String subject = "[8ThreadsTech] Cảnh báo nhật ký bất thường: " + entry.getModule();
                 String aiBlock = (entry.getAiExplanation() != null && !entry.getAiExplanation().isBlank())
-                        ? "<p><b>Phân tích AI:</b> " + esc(entry.getAiExplanation()) + "</p>"
+                        ? "<div style=\"margin-top:10px;padding:10px 12px;background:#f7f7f7;border-radius:6px\"><b>Phân tích AI:</b><br>"
+                        + formatMarkdownToEmailHtml(entry.getAiExplanation()) + "</div>"
                         : "";
                 String html = """
                         <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">
@@ -215,7 +222,7 @@ public class AdminNotificationService {
 
             if (!telegramTargets.isEmpty()) {
                 String aiLine = (entry.getAiExplanation() != null && !entry.getAiExplanation().isBlank())
-                        ? "\n<b>Phân tích AI:</b> " + esc(entry.getAiExplanation())
+                        ? "\n\n<b>Phân tích AI:</b>\n" + formatMarkdownToTelegramHtml(entry.getAiExplanation())
                         : "";
                 String tgMessage = """
                         <b>[8ThreadsTech] Phát hiện hoạt động bất thường</b>
@@ -223,18 +230,113 @@ public class AdminNotificationService {
                         <b>Module:</b> %s
                         <b>Hành động:</b> %s (%s)
                         <b>Chi tiết:</b> %s%s""".formatted(
-                        esc(entry.getActorName()),
-                        esc(entry.getActorEmail()),
-                        esc(entry.getModule()),
-                        esc(entry.getAction()),
-                        esc(entry.getStatus()),
-                        esc(entry.getDetails()),
+                        tgEsc(entry.getActorName()),
+                        tgEsc(entry.getActorEmail()),
+                        tgEsc(entry.getModule()),
+                        tgEsc(entry.getAction()),
+                        tgEsc(entry.getStatus()),
+                        tgEsc(entry.getDetails()),
                         aiLine
                 );
                 sendTelegramToAll(telegramTargets, tgMessage);
             }
         } catch (RuntimeException e) {
             log.error("Không gửi được cảnh báo audit log id={}", entry.getId(), e);
+        }
+    }
+
+    @Scheduled(fixedDelay = 5000)
+    @Transactional(readOnly = true)
+    public void pollAndNotifyNewAuditLogs() {
+        try {
+            if (lastPolledAuditId == null) {
+                lastPolledAuditId = auditLogRepository.findTopByOrderByIdDesc()
+                        .map(AuditLog::getId)
+                        .orElse(0L);
+                return;
+            }
+
+            List<AuditLog> newLogs = auditLogRepository.findTop50ByIdGreaterThanOrderByIdAsc(lastPolledAuditId);
+            if (newLogs.isEmpty()) {
+                return;
+            }
+            lastPolledAuditId = newLogs.get(newLogs.size() - 1).getId();
+
+            AdminNotificationSettings settings = settingsRepository.findFirstByOrderByIdAsc().orElse(null);
+            if (settings == null || !settings.isNotifyAuditLogs()) {
+                return;
+            }
+            List<String> emails = getEnabledEmails(settings);
+            List<String> telegramTargets = getEnabledTelegramTargets(settings);
+            if (emails.isEmpty() && telegramTargets.isEmpty()) {
+                return;
+            }
+
+            for (AuditLog entry : newLogs) {
+                if (entry.isSuspicious() && settings.isNotifySuspiciousAudit()) {
+                    continue;
+                }
+                notifyAuditEntry(entry, emails, telegramTargets);
+            }
+        } catch (RuntimeException e) {
+            log.error("Lỗi khi kiểm tra nhật ký hệ thống mới để gửi thông báo", e);
+        }
+    }
+
+    private void notifyAuditEntry(AuditLog entry, List<String> emails, List<String> telegramTargets) {
+        String target = entry.getTargetTable() != null
+                ? entry.getTargetTable() + (entry.getTargetId() != null ? "#" + entry.getTargetId() : "")
+                : "—";
+        String timeStr = entry.getCreatedAt() != null
+                ? entry.getCreatedAt().format(AUDIT_TIME_FORMATTER)
+                : LocalDateTime.now().format(AUDIT_TIME_FORMATTER);
+        String actor = (entry.getActorName() != null ? entry.getActorName() : "Hệ thống")
+                + (entry.getActorEmail() != null && !entry.getActorEmail().isBlank() ? " (" + entry.getActorEmail() + ")" : "");
+
+        if (!emails.isEmpty()) {
+            String subject = "[8ThreadsTech] Nhật ký hệ thống: " + entry.getModule() + " · " + entry.getAction();
+            String html = """
+                    <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">
+                      <h2 style="margin-bottom:4px">Nhật ký hệ thống mới</h2>
+                      <p style="margin-top:0;color:#555">Thời gian: %s</p>
+                      <p><b>Tài khoản:</b> %s (%s)<br>
+                         <b>Phân hệ:</b> %s<br>
+                         <b>Hành động:</b> %s (%s)<br>
+                         <b>Đối tượng:</b> %s<br>
+                         <b>Chi tiết:</b> %s</p>
+                    </div>
+                    """.formatted(
+                    esc(timeStr),
+                    esc(actor),
+                    esc(entry.getActorRole()),
+                    esc(entry.getModule()),
+                    esc(entry.getAction()),
+                    esc(entry.getStatus()),
+                    esc(target),
+                    esc(entry.getDetails())
+            );
+            sendToAll(emails, subject, html);
+        }
+
+        if (!telegramTargets.isEmpty()) {
+            String tgMessage = """
+                    <b>[8ThreadsTech] Nhật ký hệ thống mới</b>
+                    <b>Thời gian:</b> %s
+                    <b>Tài khoản:</b> %s (%s)
+                    <b>Phân hệ:</b> %s
+                    <b>Hành động:</b> %s (%s)
+                    <b>Đối tượng:</b> %s
+                    <b>Chi tiết:</b> %s""".formatted(
+                    tgEsc(timeStr),
+                    tgEsc(actor),
+                    tgEsc(entry.getActorRole()),
+                    tgEsc(entry.getModule()),
+                    tgEsc(entry.getAction()),
+                    tgEsc(entry.getStatus()),
+                    tgEsc(target),
+                    tgEsc(entry.getDetails())
+            );
+            sendTelegramToAll(telegramTargets, tgMessage);
         }
     }
 
@@ -343,7 +445,7 @@ public class AdminNotificationService {
                     • Tổng doanh thu: <b>%s</b>
                     • Sản phẩm sắp hết hàng (&lt; %d): <b>%d</b>""".formatted(
                     today,
-                    esc(settings.getDailyReportTime()),
+                    tgEsc(settings.getDailyReportTime()),
                     orderCount,
                     itemsSold,
                     money(revenue),
@@ -410,6 +512,44 @@ public class AdminNotificationService {
 
     private static String esc(String s) {
         return s == null ? "" : HtmlUtils.htmlEscape(s);
+    }
+
+    private static String tgEsc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
+    }
+
+    private static String formatMarkdownToEmailHtml(String md) {
+        return formatMarkdownToHtml(esc(md), true);
+    }
+
+    private static String formatMarkdownToTelegramHtml(String md) {
+        return formatMarkdownToHtml(tgEsc(md), false);
+    }
+
+    private static String formatMarkdownToHtml(String escaped, boolean useBr) {
+        if (escaped == null || escaped.isBlank()) return "";
+        String[] lines = escaped.replace("\r\n", "\n").split("\n");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            if (out.length() > 0) {
+                out.append(useBr ? "<br>" : "\n");
+            }
+            if (line.matches("^#{1,4}\\s+.*")) {
+                line = "<b>" + line.replaceFirst("^#{1,4}\\s+", "") + "</b>";
+            } else if (line.matches("^[-*]\\s+.*")) {
+                line = "• " + line.replaceFirst("^[-*]\\s+", "");
+            }
+            line = line.replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>");
+            line = line.replaceAll("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)", "<i>$1</i>");
+            line = line.replaceAll("`([^`]+)`", "<code>$1</code>");
+            out.append(line);
+        }
+        return out.toString();
     }
 
     private static String money(BigDecimal amount) {

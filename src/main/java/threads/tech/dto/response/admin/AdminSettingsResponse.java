@@ -9,6 +9,7 @@ public record AdminSettingsResponse(
         boolean notifyDailyReport,
         String dailyReportTime,
         boolean notifySuspiciousAudit,
+        boolean notifyAuditLogs,
         List<RecipientDto> recipients
 ) {
     public record RecipientDto(

@@ -35,6 +35,7 @@ public class AdminSettingsService {
         settings.setNotifyDailyReport(request.notifyDailyReport());
         settings.setDailyReportTime(request.dailyReportTime());
         settings.setNotifySuspiciousAudit(request.notifySuspiciousAudit());
+        settings.setNotifyAuditLogs(request.notifyAuditLogs());
 
         List<NotificationRecipient> nextRecipients = new ArrayList<>();
         for (UpdateAdminSettingsRequest.RecipientItem item : request.recipients()) {
@@ -73,6 +74,7 @@ public class AdminSettingsService {
                             .notifyDailyReport(false)
                             .dailyReportTime("22:00")
                             .notifySuspiciousAudit(true)
+                            .notifyAuditLogs(false)
                             .recipients(initial)
                             .build();
                     return settingsRepository.save(created);
@@ -90,6 +92,7 @@ public class AdminSettingsService {
                 settings.isNotifyDailyReport(),
                 settings.getDailyReportTime(),
                 settings.isNotifySuspiciousAudit(),
+                settings.isNotifyAuditLogs(),
                 recipientDtos
         );
     }

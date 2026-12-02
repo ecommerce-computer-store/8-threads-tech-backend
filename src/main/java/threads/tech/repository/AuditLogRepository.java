@@ -8,8 +8,13 @@ import org.springframework.data.repository.query.Param;
 import threads.tech.entity.AuditLog;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
+
+    Optional<AuditLog> findTopByOrderByIdDesc();
+
+    List<AuditLog> findTop50ByIdGreaterThanOrderByIdAsc(Long id);
 
     List<AuditLog> findTop20ByUserIdOrderByCreatedAtDesc(Long userId);
 

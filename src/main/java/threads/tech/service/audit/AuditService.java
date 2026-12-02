@@ -15,6 +15,8 @@ import threads.tech.repository.AuditLogRepository;
 import threads.tech.repository.UserRepository;
 import threads.tech.service.admin.AdminNotificationService;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -23,6 +25,7 @@ import java.util.stream.Collectors;
 public class AuditService {
 
     private static final int SUSPICIOUS_LIMIT = 3;
+    private static final DateTimeFormatter LOG_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
@@ -147,8 +150,9 @@ public class AuditService {
         String target = l.getTargetTable() != null
                 ? l.getTargetTable() + (l.getTargetId() != null ? "#" + l.getTargetId() : "")
                 : "-";
+        LocalDateTime time = l.getCreatedAt() != null ? l.getCreatedAt() : LocalDateTime.now();
         return "[%s] %s (%s) | %s | %s (%s) | target=%s | suspicious=%s | %s".formatted(
-                l.getCreatedAt(), l.getActorEmail(), l.getActorRole(), l.getModule(), l.getAction(), l.getStatus(), target, l.isSuspicious(), l.getDetails());
+                time.format(LOG_TIME_FORMATTER), l.getActorEmail(), l.getActorRole(), l.getModule(), l.getAction(), l.getStatus(), target, l.isSuspicious(), l.getDetails());
     }
 
     private String resolveActorRole(User user) {
