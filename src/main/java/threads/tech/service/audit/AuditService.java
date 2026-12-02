@@ -80,7 +80,7 @@ public class AuditService {
                 user.setSuspiciousCount(0);
                 var recent = auditLogRepository.findTop20ByUserIdOrderByCreatedAtDesc(user.getId());
                 String logsText = format(entry) + "\n" + recent.stream().map(this::format).collect(Collectors.joining("\n"));
-                entry.setAiExplanation(askAi("Giải thích ngắn gọn bằng tiếng Việt hành vi bất thường của khách hàng " + user.getEmail() + ":\n" + logsText));
+                entry.setAiExplanation(askAi("Giải thích ngắn gọn bằng tiếng Việt (định dạng Markdown) hành vi bất thường của khách hàng " + user.getEmail() + ", nêu rõ thời gian xảy ra:\n" + logsText));
             } else {
                 user.setSuspiciousCount(next);
             }
@@ -131,7 +131,7 @@ public class AuditService {
             return "Không có nhật kí nào để tóm tắt.";
         }
         String text = logs.stream().map(this::format).collect(Collectors.joining("\n"));
-        return askAi("Tóm tắt ngắn gọn bằng tiếng Việt các nhật kí hoạt động sau và chỉ ra rủi ro (nếu có):\n" + text);
+        return askAi("Tóm tắt ngắn gọn bằng tiếng Việt (định dạng Markdown) các nhật kí hoạt động sau, luôn nêu rõ thời gian (ngày và giờ) của các sự kiện chính và chỉ ra rủi ro (nếu có):\n" + text);
     }
 
     private String askAi(String prompt) {

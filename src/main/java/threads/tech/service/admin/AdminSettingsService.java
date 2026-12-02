@@ -1,5 +1,6 @@
 package threads.tech.service.admin;
 
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +18,7 @@ import java.util.List;
 public class AdminSettingsService {
 
     private final AdminNotificationSettingsRepository settingsRepository;
+    private final EntityManager entityManager;
 
     @Transactional
     public AdminSettingsResponse getSettings(String currentAdminEmail) {
@@ -38,11 +40,22 @@ public class AdminSettingsService {
         for (UpdateAdminSettingsRequest.RecipientItem item : request.recipients()) {
             String type = "TELEGRAM".equalsIgnoreCase(item.type()) ? "TELEGRAM" : "EMAIL";
             String target = item.target() == null ? "" : item.target().trim();
+            if ("TELEGRAM".equals(type) && target.startsWith("#")) {
+                target = target.substring(1).trim();
+            }
             nextRecipients.add(new NotificationRecipient(type, target, item.enabled()));
         }
-        settings.setRecipients(nextRecipients);
+        settingsRepository.saveAndFlush(settings);
+        settingsRepository.deleteRecipientsBySettingsId(settings.getId());
+        for (int i = 0; i < nextRecipients.size(); i++) {
+            NotificationRecipient r = nextRecipients.get(i);
+            settingsRepository.insertRecipient(settings.getId(), i, r.getType(), r.getTarget(), r.isEnabled());
+        }
+        entityManager.flush();
+        entityManager.clear();
 
-        return toResponse(settingsRepository.save(settings));
+        AdminNotificationSettings reloaded = settingsRepository.findById(settings.getId()).orElse(settings);
+        return toResponse(reloaded);
     }
 
     @Transactional

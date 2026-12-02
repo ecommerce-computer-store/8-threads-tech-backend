@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import threads.tech.common.api.ApiResponse;
 import threads.tech.dto.request.admin.UpdateAdminSettingsRequest;
 import threads.tech.dto.response.admin.AdminSettingsResponse;
+import threads.tech.service.admin.AdminNotificationService;
 import threads.tech.service.admin.AdminSettingsService;
 
 @RestController
@@ -15,6 +16,7 @@ import threads.tech.service.admin.AdminSettingsService;
 public class AdminSettingsController {
 
     private final AdminSettingsService adminSettingsService;
+    private final AdminNotificationService adminNotificationService;
 
     @GetMapping
     public ApiResponse<AdminSettingsResponse> getSettings(Authentication authentication) {
@@ -29,5 +31,11 @@ public class AdminSettingsController {
     ) {
         String email = authentication != null ? authentication.getName() : null;
         return ApiResponse.success(adminSettingsService.updateSettings(request, email));
+    }
+
+    @PostMapping("/send-daily-report")
+    public ApiResponse<Void> sendDailyReportNow() {
+        adminNotificationService.sendDailyReportNow();
+        return ApiResponse.success("Đã gửi báo cáo hằng ngày.", null);
     }
 }
