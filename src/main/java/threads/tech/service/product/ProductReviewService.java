@@ -47,7 +47,8 @@ public class ProductReviewService {
                     ErrorCode.INVALID_REQUEST, "Sản phẩm không thuộc đơn hàng này");
         }
 
-        if (!"DELIVERED".equalsIgnoreCase(orderItem.getOrder().getStatus())) {
+        if (!"DELIVERED".equalsIgnoreCase(orderItem.getOrder().getStatus())
+                || orderItem.getOrder().getReceivedAt() == null) {
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST,
                     "Chỉ được đánh giá sản phẩm khi đơn hàng đã nhận thành công");

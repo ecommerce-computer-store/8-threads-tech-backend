@@ -66,4 +66,14 @@ public class OrderController {
         return ApiResponse.success("Hủy đơn hàng thành công",
                 orderService.cancelOrder(authentication.getName(), orderCode, request.getReason()));
     }
+
+    // Khách xác nhận đã nhận hàng
+    @PostMapping("/{orderCode}/confirm-received")
+    public ApiResponse<OrderResponse> confirmReceived(
+            Authentication authentication,
+            @PathVariable String orderCode
+    ) {
+        return ApiResponse.success("Đã xác nhận nhận hàng",
+                orderService.confirmReceived(authentication.getName(), orderCode));
+    }
 }

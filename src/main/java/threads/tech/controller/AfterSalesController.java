@@ -1,4 +1,4 @@
-package threads.tech.controller.aftersales;
+package threads.tech.controller;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;

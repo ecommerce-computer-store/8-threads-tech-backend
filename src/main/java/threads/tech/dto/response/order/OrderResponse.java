@@ -23,6 +23,17 @@ public class OrderResponse {
     /** Đơn thanh toán online đang chờ thanh toán và chưa hết hạn: khách có thể bấm "Thanh toán". */
     private boolean canPay;
 
+    private String statusLabel;
+
+    // Shop đã giao / khách đã nhận
+    private LocalDateTime deliveredAt;
+    private LocalDateTime receivedAt;
+    private boolean received;
+
+    // Hiện nút "Đã nhận hàng"; autoReceiveAt: hệ thống tự xác nhận lúc này
+    private boolean canConfirmReceived;
+    private LocalDateTime autoReceiveAt;
+
     /** Hạn thanh toán (chỉ có với đơn thanh toán online). */
     private LocalDateTime paymentDeadline;
 

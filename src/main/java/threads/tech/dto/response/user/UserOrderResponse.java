@@ -28,6 +28,18 @@ public class UserOrderResponse {
     private String customerName;
     private String customerPhone;
     private String deliveryAddress;
+
+    // MapStruct tự map theo tên từ Order
+    private String shippingMethodName;
+    private String cancelReason;
+    private LocalDateTime deliveredAt;
+    private LocalDateTime receivedAt;
+
+    // Tính trong UserProfileService
+    private boolean canCancel;
+    private boolean received;
+    private boolean canConfirmReceived;
+    private LocalDateTime autoReceiveAt;
     private Integer totalQuantity;
     private List<OrderItemSummary> items;
 

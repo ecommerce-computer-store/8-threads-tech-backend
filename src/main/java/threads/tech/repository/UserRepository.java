@@ -13,6 +13,9 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
 
     Optional<User> findByEmailIgnoreCase(String email);
 
+    // Sếp bấm nút trên Telegram -> tìm tài khoản theo Telegram user id
+    Optional<User> findByTelegramUserId(Long telegramUserId);
+
     boolean existsByEmailIgnoreCase(String email);
 
     // Kiểm tra trùng số điện thoại khi cập nhật thông tin cá nhân (loại trừ chính user đó)
