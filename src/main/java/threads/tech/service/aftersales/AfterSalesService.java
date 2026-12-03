@@ -1,5 +1,6 @@
 package threads.tech.service.aftersales;
 
+import threads.tech.mapper.AfterSalesMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,7 @@ public class AfterSalesService {
                     AfterSalesConstants.RequestStatus.CANCELLED
             );
 
+    private final AfterSalesMapper afterSalesMapper;
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -164,7 +166,7 @@ public class AfterSalesService {
         );
 
         // 11. Trả kết quả
-        return mapToResponse(afterSalesRequest);
+        return afterSalesMapper.toResponse(afterSalesRequest);
     }
 
 
@@ -293,7 +295,7 @@ public class AfterSalesService {
                         .build()
         );
 
-        return mapToResponse(afterSalesRequest);
+        return afterSalesMapper.toResponse(afterSalesRequest);
     }
 
     private void validateExchangeRequest(CreateExchangeRequest request) {
@@ -477,30 +479,6 @@ public class AfterSalesService {
                 .replace("-", "")
                 .substring(0, 16)
                 .toUpperCase();
-    }
-
-    private AfterSalesRequestResponse mapToResponse(
-            AfterSalesRequest request
-    ) {
-        List<String> imageUrls = request.getAttachments()
-                .stream()
-                .map(AfterSalesAttachment::getUrl)
-                .toList();
-
-        return AfterSalesRequestResponse.builder()
-                .id(request.getId())
-                .requestCode(request.getRequestCode())
-                .type(request.getType().name())
-                .orderCode(request.getOrder().getOrderCode())
-                .orderItemId(request.getOrderItem().getId())
-                .productName(request.getOrderItem().getProductName())
-                .quantity(request.getQuantity())
-                .reasonCode(request.getReasonCode().name())
-                .description(request.getDescription())
-                .status(request.getStatus().name())
-                .createdAt(request.getCreatedAt())
-                .imageUrls(imageUrls)
-                .build();
     }
 
     private void validateNoOpenRequest(OrderItem orderItem) {

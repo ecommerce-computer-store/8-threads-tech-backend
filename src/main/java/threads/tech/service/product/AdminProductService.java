@@ -1,5 +1,6 @@
 package threads.tech.service.product;
 
+import threads.tech.mapper.AdminProductMapper;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -38,8 +39,9 @@ import java.util.Set;
 @Transactional(readOnly = true)
 public class AdminProductService {
     private static final Set<String> SORT_FIELDS = Set.of("createdAt", "updatedAt", "name", "id");
-    private static final int LOW_STOCK_THRESHOLD = 5;
+    private static final int LOW_STOCK_THRESHOLD = AdminProductMapper.LOW_STOCK_THRESHOLD;
 
+    private final AdminProductMapper adminProductMapper;
     private final ProductRepository productRepository;
     private final ProductService productService;
     private final CategoryRepository categoryRepository;
@@ -83,7 +85,7 @@ public class AdminProductService {
         );
 
         List<AdminProductListItemResponse> items = result.getContent().stream()
-                .map(this::toListItem)
+                .map(adminProductMapper::toListItem)
                 .toList();
         PageResponse<AdminProductListItemResponse> products = new PageResponse<>(
                 items,
@@ -130,14 +132,12 @@ public class AdminProductService {
         List<AdminProductOptionsResponse.Option> categories = categoryRepository.findAll().stream()
                 .filter(category -> "ACTIVE".equals(category.getStatus()))
                 .sorted(Comparator.comparing(Category::getName, String.CASE_INSENSITIVE_ORDER))
-                .map(category -> new AdminProductOptionsResponse.Option(
-                        category.getId(), category.getName(), category.getStatus()))
+                .map(adminProductMapper::toOption)
                 .toList();
         List<AdminProductOptionsResponse.Option> brands = brandRepository.findAll().stream()
                 .filter(brand -> "ACTIVE".equals(brand.getStatus()))
                 .sorted(Comparator.comparing(Brand::getName, String.CASE_INSENSITIVE_ORDER))
-                .map(brand -> new AdminProductOptionsResponse.Option(
-                        brand.getId(), brand.getName(), brand.getStatus()))
+                .map(adminProductMapper::toOption)
                 .toList();
         return new AdminProductOptionsResponse(categories, brands);
     }
@@ -183,57 +183,6 @@ public class AdminProductService {
             }
             return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
         };
-    }
-
-    private AdminProductListItemResponse toListItem(Product product) {
-        List<ProductVariant> activeVariants = product.getVariants().stream()
-                .filter(variant -> "ACTIVE".equals(variant.getStatus()))
-                .toList();
-        int stockQuantity = activeVariants.stream()
-                .map(ProductVariant::getStockQuantity)
-                .filter(Objects::nonNull)
-                .mapToInt(Integer::intValue)
-                .sum();
-        BigDecimal minPrice = activeVariants.stream()
-                .map(ProductVariant::getPrice)
-                .filter(Objects::nonNull)
-                .min(BigDecimal::compareTo)
-                .orElse(null);
-        BigDecimal minCompareAtPrice = activeVariants.stream()
-                .map(ProductVariant::getCompareAtPrice)
-                .filter(Objects::nonNull)
-                .min(BigDecimal::compareTo)
-                .orElse(null);
-        String stockStatus = stockQuantity == 0 ? "OUT_OF_STOCK"
-                : stockQuantity <= LOW_STOCK_THRESHOLD ? "LOW_STOCK" : "IN_STOCK";
-        String imageUrl = product.getImages().stream()
-                .sorted(Comparator
-                        .comparing((threads.tech.entity.ProductImage image) -> !Boolean.TRUE.equals(image.getIsPrimary()))
-                        .thenComparing(threads.tech.entity.ProductImage::getSortOrder)
-                        .thenComparing(threads.tech.entity.ProductImage::getId,
-                                Comparator.nullsLast(Comparator.naturalOrder())))
-                .map(threads.tech.entity.ProductImage::getImageUrl)
-                .findFirst()
-                .orElse(null);
-
-        return AdminProductListItemResponse.builder()
-                .id(product.getId())
-                .name(product.getName())
-                .slug(product.getSlug())
-                .brandId(product.getBrand() == null ? null : product.getBrand().getId())
-                .brandName(product.getBrand() == null ? null : product.getBrand().getName())
-                .categoryId(product.getCategory().getId())
-                .categoryName(product.getCategory().getName())
-                .imageUrl(imageUrl)
-                .status(product.getStatus())
-                .variantCount(product.getVariants().size())
-                .imageCount(product.getImages().size())
-                .minPrice(minPrice)
-                .minCompareAtPrice(minCompareAtPrice)
-                .stockQuantity(stockQuantity)
-                .stockStatus(stockStatus)
-                .createdAt(product.getCreatedAt())
-                .build();
     }
 
     private String normalizeFilter(String value, Set<String> allowed, String field) {

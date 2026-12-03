@@ -1,5 +1,6 @@
 package threads.tech.service.order;
 
+import threads.tech.mapper.OrderResponseMapper;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -68,6 +69,7 @@ public class OrderService {
     private static final List<String> STOCK_SENSITIVE_CACHES =
             List.of("productCards", "productCount", "productDetail");
 
+    private final OrderResponseMapper orderResponseMapper;
     private final UserRepository userRepository;
     private final CartRepository cartRepository;
     private final CartItemRepository cartItemRepository;
@@ -365,7 +367,7 @@ public class OrderService {
                 "orders", String.valueOf(savedOrder.getId()),
                 "Tạo đơn hàng " + savedOrder.getOrderCode() + " (" + savedOrder.getTotalAmount() + "đ)");
 
-        return mapToOrderResponse(savedOrder, orderItems);
+        return orderResponseMapper.toResponse(savedOrder, orderItems);
     }
 
     // =========================================================
@@ -390,7 +392,7 @@ public class OrderService {
 
         // Idempotent: đã hủy rồi thì trả lại kết quả hiện tại
         if (STATUS_CANCELLED.equals(order.getStatus())) {
-            return mapToOrderResponse(order, items);
+            return orderResponseMapper.toResponse(order, items);
         }
 
         // Khách được tự hủy khi shop chưa xác nhận: PENDING và PENDING_PAYMENT
@@ -405,7 +407,7 @@ public class OrderService {
                 "orders", String.valueOf(order.getId()),
                 "Hủy đơn hàng " + order.getOrderCode() + (reason != null && !reason.isBlank() ? ": " + reason.trim() : ""));
 
-        return mapToOrderResponse(order, items);
+        return orderResponseMapper.toResponse(order, items);
     }
 
     /**
@@ -423,7 +425,7 @@ public class OrderService {
         List<OrderItem> items = orderItemRepository.findByOrder_Id(order.getId());
 
         if (OrderReceiptPolicy.isReceived(order)) {
-            return mapToOrderResponse(order, items);
+            return orderResponseMapper.toResponse(order, items);
         }
 
         if (!OrderReceiptPolicy.canConfirmReceived(order)) {
@@ -437,7 +439,7 @@ public class OrderService {
                 "orders", String.valueOf(order.getId()),
                 "Khách xác nhận đã nhận đơn hàng " + order.getOrderCode());
 
-        return mapToOrderResponse(order, items);
+        return orderResponseMapper.toResponse(order, items);
     }
 
     // =========================================================
@@ -466,7 +468,7 @@ public class OrderService {
                         ));
 
         return orders.stream()
-                .map(order -> mapToOrderResponse(
+                .map(order -> orderResponseMapper.toResponse(
                         order,
                         itemsByOrder.getOrDefault(order.getId(), List.of())
                 ))
@@ -483,7 +485,7 @@ public class OrderService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException(ErrorCode.ORDER_NOT_FOUND));
 
-        return mapToOrderResponse(
+        return orderResponseMapper.toResponse(
                 order,
                 orderItemRepository.findByOrder_Id(order.getId())
         );
@@ -521,7 +523,7 @@ public class OrderService {
         );
 
         return new PageResponse<>(
-                result.getContent().stream().map(this::mapToAdminOrderListItem).toList(),
+                result.getContent().stream().map(orderResponseMapper::toAdminListItem).toList(),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),
@@ -534,7 +536,7 @@ public class OrderService {
     public OrderResponse getAdminOrderDetail(String orderCode) {
         Order order = orderRepository.findByOrderCode(orderCode)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.ORDER_NOT_FOUND));
-        return mapToOrderResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
+        return orderResponseMapper.toResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
     }
 
     @Transactional
@@ -546,7 +548,7 @@ public class OrderService {
         String oldStatus = order.getStatus();
 
         if (newStatus.equals(oldStatus)) {
-            return mapToOrderResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
+            return orderResponseMapper.toResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
         }
 
         String note = blankToNull(rawNote);
@@ -581,7 +583,7 @@ public class OrderService {
             recordHistory(order, oldStatus, newStatus, admin, note);
         }
 
-        return mapToOrderResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
+        return orderResponseMapper.toResponse(order, orderItemRepository.findByOrder_Id(order.getId()));
     }
 
     private Specification<Order> buildAdminOrderSpecification(String search, String status) {
@@ -601,21 +603,6 @@ public class OrderService {
             }
             return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
         };
-    }
-
-    private AdminOrderListItemResponse mapToAdminOrderListItem(Order order) {
-        return AdminOrderListItemResponse.builder()
-                .id(order.getId())
-                .orderCode(order.getOrderCode())
-                .createdAt(order.getCreatedAt())
-                .status(order.getStatus())
-                .paymentMethod(order.getPaymentMethod())
-                .paymentStatus(order.getPaymentStatus())
-                .customerName(order.getCustomerName())
-                .customerEmail(order.getCustomerEmail())
-                .customerPhone(order.getCustomerPhone())
-                .totalAmount(order.getTotalAmount())
-                .build();
     }
 
     private String normalizeOptionalOrderStatus(String rawStatus) {
@@ -827,73 +814,6 @@ public class OrderService {
         } else {
             evict.run();
         }
-    }
-
-    /** Đơn online đang chờ thanh toán và chưa quá hạn: khách còn bấm "Thanh toán" được. */
-    private boolean isPayable(Order order) {
-        return STATUS_PENDING_PAYMENT.equals(order.getStatus())
-                && PaymentMethods.isOnline(order.getPaymentMethod())
-                && order.getPaymentDeadline() != null
-                && LocalDateTime.now().isBefore(order.getPaymentDeadline());
-    }
-
-    private OrderResponse mapToOrderResponse(Order order, List<OrderItem> items) {
-
-        List<OrderItemResponse> itemResponses = items.stream()
-                .map(item -> OrderItemResponse.builder()
-                        .id(item.getId())
-                        .productId(item.getProduct().getId())
-                        .productVariantId(item.getProductVariant().getId())
-                        .productName(item.getProductName())
-                        .productSku(item.getProductSku())
-                        .productImageUrl(item.getProductImageUrl())
-                        .selectedOptions(item.getSelectedOptions())
-                        .unitPrice(item.getUnitPrice())
-                        .quantity(item.getQuantity())
-                        .lineTotal(item.getLineTotal())
-                        .build())
-                .toList();
-
-        String deliveryAddress = java.util.stream.Stream.of(
-                        order.getAddressLine(), order.getWard(), order.getDistrict(), order.getProvince())
-                .filter(s -> s != null && !s.isBlank())
-                .collect(Collectors.joining(", "));
-
-        return OrderResponse.builder()
-                .id(order.getId())
-                .orderCode(order.getOrderCode())
-                .status(order.getStatus())
-                .paymentMethod(order.getPaymentMethod())
-                .paymentStatus(order.getPaymentStatus())
-                .canCancel(STATUS_PENDING.equals(order.getStatus()))
-                .canPay(isPayable(order))
-                .statusLabel(OrderReceiptPolicy.statusLabel(order))
-                .deliveredAt(order.getDeliveredAt())
-                .receivedAt(order.getReceivedAt())
-                .received(OrderReceiptPolicy.isReceived(order))
-                .canConfirmReceived(OrderReceiptPolicy.canConfirmReceived(order))
-                .autoReceiveAt(OrderReceiptPolicy.autoReceiveAt(order))
-                .paymentDeadline(order.getPaymentDeadline())
-                .customerName(order.getCustomerName())
-                .customerEmail(order.getCustomerEmail())
-                .customerPhone(order.getCustomerPhone())
-                .province(order.getProvince())
-                .district(order.getDistrict())
-                .ward(order.getWard())
-                .addressLine(order.getAddressLine())
-                .deliveryAddress(deliveryAddress)
-                .shippingMethodCode(order.getShippingMethodCode())
-                .shippingMethodName(order.getShippingMethodName())
-                .subtotalAmount(order.getSubtotalAmount())
-                .discountAmount(order.getDiscountAmount())
-                .shippingFee(order.getShippingFee())
-                .totalAmount(order.getTotalAmount())
-                .customerNote(order.getCustomerNote())
-                .cancelReason(order.getCancelReason())
-                .createdAt(order.getCreatedAt())
-                .cancelledAt(order.getCancelledAt())
-                .items(itemResponses)
-                .build();
     }
 
     /** Một dòng đặt hàng, dùng chung cho đặt từ giỏ và mua ngay */

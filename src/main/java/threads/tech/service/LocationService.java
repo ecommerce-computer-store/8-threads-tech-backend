@@ -1,5 +1,6 @@
 package threads.tech.service;
 
+import threads.tech.mapper.LocationMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,19 +24,16 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class LocationService {
 
+    private final LocationMapper locationMapper;
     private final ProvinceRepository provinceRepository;
     private final WardRepository wardRepository;
 
     public List<LocationOption> getProvinces() {
-        return provinceRepository.findAllByOrderByNameAsc().stream()
-                .map(p -> new LocationOption(p.getCode(), p.getName()))
-                .toList();
+        return locationMapper.toProvinceOptions(provinceRepository.findAllByOrderByNameAsc());
     }
 
     public List<LocationOption> getWards(String provinceCode) {
-        return wardRepository.findByProvinceCodeOrderByNameAsc(provinceCode).stream()
-                .map(w -> new LocationOption(w.getCode(), w.getName()))
-                .toList();
+        return locationMapper.toWardOptions(wardRepository.findByProvinceCodeOrderByNameAsc(provinceCode));
     }
 
     /** Kiểm tra cặp mã tỉnh/xã và trả về tên tương ứng. */

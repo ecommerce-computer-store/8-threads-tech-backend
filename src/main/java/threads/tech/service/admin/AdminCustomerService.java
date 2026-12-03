@@ -1,5 +1,7 @@
 package threads.tech.service.admin;
 
+import threads.tech.mapper.AdminCustomerMapper.OrderAgg;
+import threads.tech.mapper.AdminCustomerMapper;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -42,6 +44,7 @@ public class AdminCustomerService {
     private static final List<String> REVENUE_STATUSES = List.of("PENDING", "CONFIRMED", "SHIPPING", "DELIVERED");
     private static final BigDecimal VIP_SPEND_THRESHOLD = new BigDecimal("10000000");
 
+    private final AdminCustomerMapper adminCustomerMapper;
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
     private final UserSessionRepository sessionRepository;
@@ -67,7 +70,7 @@ public class AdminCustomerService {
         Map<Long, String> latestOrders = fetchLatestOrderCodes(users);
 
         List<AdminCustomerResponse> content = users.stream()
-                .map(u -> toResponse(u, orderStats.get(u.getId()), latestOrders.get(u.getId())))
+                .map(u -> adminCustomerMapper.toResponse(u, orderStats.get(u.getId()), latestOrders.get(u.getId())))
                 .toList();
 
         return PageResponse.<AdminCustomerResponse>builder()
@@ -108,7 +111,7 @@ public class AdminCustomerService {
         User user = findCustomerOrThrow(id);
         Map<Long, OrderAgg> orderStats = fetchOrderStats(List.of(user));
         Map<Long, String> latestOrders = fetchLatestOrderCodes(List.of(user));
-        return toResponse(user, orderStats.get(user.getId()), latestOrders.get(user.getId()));
+        return adminCustomerMapper.toResponse(user, orderStats.get(user.getId()), latestOrders.get(user.getId()));
     }
 
     @Transactional
@@ -136,7 +139,7 @@ public class AdminCustomerService {
         userRepository.save(user);
         Map<Long, OrderAgg> orderStats = fetchOrderStats(List.of(user));
         Map<Long, String> latestOrders = fetchLatestOrderCodes(List.of(user));
-        return toResponse(user, orderStats.get(user.getId()), latestOrders.get(user.getId()));
+        return adminCustomerMapper.toResponse(user, orderStats.get(user.getId()), latestOrders.get(user.getId()));
     }
 
     private User findCustomerOrThrow(Long id) {
@@ -236,29 +239,4 @@ public class AdminCustomerService {
         return map;
     }
 
-    private AdminCustomerResponse toResponse(User user, OrderAgg agg, String lastOrderCode) {
-        String numericId = String.format("#KH-%04d", user.getId());
-        return new AdminCustomerResponse(
-                user.getId(),
-                numericId,
-                user.getFullName(),
-                user.getEmail(),
-                user.getPhone(),
-                user.getDateOfBirth(),
-                user.getGender(),
-                user.getReceiveNewsletter(),
-                user.getStatus(),
-                user.getEmailVerifiedAt(),
-                user.getLockedReason(),
-                user.getLastLoginAt(),
-                user.getCreatedAt(),
-                agg != null ? agg.count() : 0L,
-                agg != null ? agg.spend() : BigDecimal.ZERO,
-                agg != null ? agg.lastPurchaseAt() : null,
-                lastOrderCode
-        );
-    }
-
-    private record OrderAgg(long count, BigDecimal spend, LocalDateTime lastPurchaseAt) {
-    }
 }
