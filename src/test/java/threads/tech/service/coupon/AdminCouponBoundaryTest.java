@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -11,8 +12,10 @@ import org.springframework.data.jpa.domain.Specification;
 import threads.tech.dto.request.coupon.CouponRequest;
 import threads.tech.entity.Coupon;
 import threads.tech.exception.BusinessException;
+import threads.tech.mapper.CouponMapper;
 import threads.tech.repository.CouponRepository;
 import threads.tech.repository.CouponUsageRepository;
+import org.mapstruct.factory.Mappers;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -28,6 +31,8 @@ import static org.mockito.Mockito.*;
 class AdminCouponBoundaryTest {
     @Mock
     CouponRepository couponRepository;
+    @Spy
+    CouponMapper couponMapper = Mappers.getMapper(CouponMapper.class);
     @Mock
     CouponUsageRepository couponUsageRepository;
     @InjectMocks
@@ -64,6 +69,7 @@ class AdminCouponBoundaryTest {
     @Test
     void equalStartAndExpiryAreRejectedAtDateBoundary() {
         CouponRequest request = validRequest();
+        request.setStartsAt(LocalDateTime.now().plusDays(1));
         request.setExpiresAt(request.getStartsAt());
 
         assertThrows(BusinessException.class, () -> adminCouponService.createCoupon(request));
@@ -73,8 +79,8 @@ class AdminCouponBoundaryTest {
     @Test
     void startImmediatelyBeforeExpiryIsAccepted() {
         CouponRequest request = validRequest();
-        request.setStartsAt(LocalDateTime.of(2026, 6, 30, 23, 59, 59));
-        request.setExpiresAt(LocalDateTime.of(2026, 7, 1, 0, 0));
+        request.setStartsAt(LocalDateTime.now().plusDays(1));
+        request.setExpiresAt(request.getStartsAt().plusSeconds(1));
         allowCreate(request);
 
         assertDoesNotThrow(() -> adminCouponService.createCoupon(request));
@@ -177,8 +183,8 @@ class AdminCouponBoundaryTest {
         request.setMinOrderValue(BigDecimal.ZERO);
         request.setUsageLimit(20);
         request.setPerUserUsageLimit(1);
-        request.setStartsAt(LocalDateTime.of(2026, 6, 1, 0, 0));
-        request.setExpiresAt(LocalDateTime.of(2026, 7, 1, 0, 0));
+        request.setStartsAt(LocalDateTime.now().plusDays(1));
+        request.setExpiresAt(LocalDateTime.now().plusDays(30));
         request.setStatus("ACTIVE");
         return request;
     }

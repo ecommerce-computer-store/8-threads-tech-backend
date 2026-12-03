@@ -1,6 +1,5 @@
 package threads.tech.service.coupon;
 
-import threads.tech.mapper.CouponMapper;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -18,6 +17,7 @@ import threads.tech.exception.BusinessException;
 import threads.tech.exception.DuplicateResourceException;
 import threads.tech.exception.ErrorCode;
 import threads.tech.exception.ResourceNotFoundException;
+import threads.tech.mapper.CouponMapper;
 import threads.tech.repository.CouponRepository;
 import threads.tech.repository.CouponUsageRepository;
 
@@ -31,6 +31,9 @@ import java.util.Set;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AdminCouponService {
+    private static final BigDecimal MAX_COUPON_AMOUNT = new BigDecimal("9999999999999");
+    private static final BigDecimal MAX_PERCENTAGE = BigDecimal.valueOf(100);
+
     private static final Set<String> SORT_FIELDS = Set.of(
             "code", "name", "discountType", "discountValue", "startsAt", "expiresAt",
             "status", "usageCount", "createdAt", "updatedAt");
@@ -43,30 +46,31 @@ public class AdminCouponService {
 
     public PageResponse<CouponResponse> getCoupons(
             int page, int size, String sortBy, String sortDirection, String search, String status) {
-        if (page < 0 || size < 1 || size > 100) {
-            throw invalidRequest("Trang phải từ 0 trở lên và kích thước trang từ 1 đến 100");
-        }
-
-        String normalizedSort = sortBy == null || sortBy.isBlank() ? "createdAt" : sortBy;
-        if (!SORT_FIELDS.contains(normalizedSort)) {
-            throw invalidRequest("sortBy không được hỗ trợ");
-        }
-
-        Sort.Direction direction;
-        try {
-            direction = Sort.Direction.fromString(
-                    sortDirection == null || sortDirection.isBlank() ? "desc" : sortDirection);
-        } catch (IllegalArgumentException ex) {
-            throw invalidRequest("sortDirection chỉ được ASC hoặc DESC");
-        }
-
+        Pageable pageable = createPageable(page, size, sortBy, sortDirection);
         String normalizedStatus = normalizeOptional(status, STATUSES, "status");
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, normalizedSort));
         Page<CouponResponse> result = couponRepository.findAll(
                         buildSpecification(search, normalizedStatus), pageable)
                 .map(couponMapper::toResponse);
         return new PageResponse<>(result.getContent(), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages(), result.isLast());
+    }
+
+    private Pageable createPageable(int page, int size, String sortBy, String sortDirection) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw invalidRequest("Trang phải từ 0 trở lên và kích thước trang từ 1 đến 100");
+        }
+
+        String field = sortBy == null || sortBy.isBlank() ? "createdAt" : sortBy;
+        if (!SORT_FIELDS.contains(field)) {
+            throw invalidRequest("sortBy không được hỗ trợ");
+        }
+
+        try {
+            String direction = sortDirection == null || sortDirection.isBlank() ? "desc" : sortDirection;
+            return PageRequest.of(page, size, Sort.by(Sort.Direction.fromString(direction), field));
+        } catch (IllegalArgumentException ex) {
+            throw invalidRequest("sortDirection chỉ được ASC hoặc DESC");
+        }
     }
 
     public CouponResponse getCoupon(Long id) {
@@ -110,7 +114,7 @@ public class AdminCouponService {
         couponRepository.delete(coupon);
     }
 
-    private Specification<Coupon> buildSpecification(String search, String status) {
+    private static Specification<Coupon> buildSpecification(String search, String status) {
         return (root, query, criteriaBuilder) -> {
             var predicates = new ArrayList<Predicate>();
             if (search != null && !search.isBlank()) {
@@ -128,13 +132,12 @@ public class AdminCouponService {
         };
     }
 
-    private static final BigDecimal MAX_COUPON_AMOUNT = new BigDecimal("9999999999999");
-
     private void validateRequest(CouponRequest request, int usageCount) {
         String code = normalizeCode(request.getCode());
         if (code.length() < 2 || code.length() > 50 || !code.matches("^[A-Z0-9]+$")) {
             throw invalidRequest("code phải từ 2 đến 50 ký tự và chỉ chứa chữ in hoa A-Z, số 0-9");
         }
+
         String name = request.getName() == null ? "" : request.getName().trim();
         if (name.length() < 2 || name.length() > 150) {
             throw invalidRequest("Tên chương trình phải từ 2 đến 150 ký tự");
@@ -147,35 +150,30 @@ public class AdminCouponService {
         if (discountType == null) {
             throw invalidRequest("discountType là bắt buộc");
         }
-        String status = normalizeOptional(request.getStatus(), STATUSES, "status");
-        if (status == null) {
+        if (normalizeOptional(request.getStatus(), STATUSES, "status") == null) {
             throw invalidRequest("status là bắt buộc");
         }
-
-        if (request.getDiscountValue() == null || request.getDiscountValue().compareTo(BigDecimal.ZERO) <= 0) {
+        if (request.getDiscountValue() == null || request.getDiscountValue().signum() <= 0) {
             throw invalidRequest("discountValue phải lớn hơn 0");
         }
         if ("PERCENTAGE".equals(discountType)
-                && request.getDiscountValue().compareTo(new BigDecimal("100")) > 0) {
+                && request.getDiscountValue().compareTo(MAX_PERCENTAGE) > 0) {
             throw invalidRequest("discountValue của khuyến mãi phần trăm không được vượt quá 100");
         }
         if ("FIXED".equals(discountType)
                 && request.getDiscountValue().compareTo(MAX_COUPON_AMOUNT) > 0) {
             throw invalidRequest("discountValue không được vượt quá 9,999,999,999,999");
         }
-
         if (request.getMinOrderValue() == null
-                || request.getMinOrderValue().compareTo(BigDecimal.ZERO) < 0
+                || request.getMinOrderValue().signum() < 0
                 || request.getMinOrderValue().compareTo(MAX_COUPON_AMOUNT) > 0) {
             throw invalidRequest("minOrderValue phải từ 0 đến 9,999,999,999,999");
         }
-
         if (request.getMaxDiscountAmount() != null
-                && (request.getMaxDiscountAmount().compareTo(BigDecimal.ZERO) <= 0
+                && (request.getMaxDiscountAmount().signum() <= 0
                 || request.getMaxDiscountAmount().compareTo(MAX_COUPON_AMOUNT) > 0)) {
             throw invalidRequest("maxDiscountAmount phải lớn hơn 0 và tối đa 9,999,999,999,999");
         }
-
         if (request.getUsageLimit() != null) {
             if (request.getUsageLimit() < 1) {
                 throw invalidRequest("usageLimit phải lớn hơn hoặc bằng 1");
@@ -184,7 +182,6 @@ public class AdminCouponService {
                 throw invalidRequest("usageLimit không được nhỏ hơn usageCount hiện tại");
             }
         }
-
         if (request.getPerUserUsageLimit() == null || request.getPerUserUsageLimit() < 1) {
             throw invalidRequest("perUserUsageLimit phải từ 1 trở lên");
         }
@@ -192,7 +189,6 @@ public class AdminCouponService {
                 && request.getPerUserUsageLimit() > request.getUsageLimit()) {
             throw invalidRequest("perUserUsageLimit không được vượt quá usageLimit");
         }
-
         if (request.getStartsAt() == null || request.getExpiresAt() == null) {
             throw invalidRequest("startsAt và expiresAt là bắt buộc");
         }
@@ -204,7 +200,7 @@ public class AdminCouponService {
         }
     }
 
-    private void applyRequest(Coupon coupon, CouponRequest request, String code) {
+    private static void applyRequest(Coupon coupon, CouponRequest request, String code) {
         coupon.setCode(code);
         coupon.setName(request.getName().trim());
         coupon.setDescription(request.getDescription() == null || request.getDescription().isBlank()
@@ -225,11 +221,11 @@ public class AdminCouponService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khuyến mãi"));
     }
 
-    private String normalizeCode(String code) {
+    private static String normalizeCode(String code) {
         return code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
     }
 
-    private String normalizeOptional(String value, Set<String> allowed, String field) {
+    private static String normalizeOptional(String value, Set<String> allowed, String field) {
         if (value == null || value.isBlank()) {
             return null;
         }
@@ -240,7 +236,7 @@ public class AdminCouponService {
         return normalized;
     }
 
-    private BusinessException invalidRequest(String message) {
+    private static BusinessException invalidRequest(String message) {
         return new BusinessException(ErrorCode.INVALID_REQUEST, message);
     }
 }
