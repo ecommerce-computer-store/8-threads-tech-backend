@@ -33,6 +33,7 @@ public interface OrderMapper {
     @Mapping(target = "totalQuantity", ignore = true)
     @Mapping(target = "items", ignore = true)
     @Mapping(target = "canCancel", ignore = true)
+    @Mapping(target = "canPay", ignore = true)
     @Mapping(target = "received", ignore = true)
     @Mapping(target = "canConfirmReceived", ignore = true)
     @Mapping(target = "autoReceiveAt", ignore = true)
@@ -45,16 +46,19 @@ public interface OrderMapper {
 
     // ===== Helper =====
 
-    default String formatDeliveryAddress(Order order) {
-        return deliveryAddressOf(order);
-    }
-
-    /** "12 Nguyễn Huệ, Phường Sài Gòn, ..." (bỏ qua phần trống); dùng chung cho OrderResponseMapper. */
     static String deliveryAddressOf(Order order) {
+        if (order == null) {
+            return null;
+        }
         return java.util.stream.Stream.of(
                         order.getAddressLine(), order.getWard(), order.getDistrict(), order.getProvince())
                 .filter(s -> s != null && !s.isBlank())
                 .collect(Collectors.joining(", "));
+    }
+
+    // MapStruct dùng trong @Mapping(expression = "java(formatDeliveryAddress(order))")
+    default String formatDeliveryAddress(Order order) {
+        return deliveryAddressOf(order);
     }
 
     @Named("orderStatusLabel")
