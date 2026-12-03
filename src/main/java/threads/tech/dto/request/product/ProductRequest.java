@@ -17,6 +17,7 @@ public class ProductRequest {
 
     private String shortDescription;
     private String description;
+    private String badge;
 
     private Map<String, Object> specifications;
 

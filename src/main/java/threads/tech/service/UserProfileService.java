@@ -13,6 +13,8 @@ import threads.tech.entity.Order;
 import threads.tech.entity.OrderItem;
 import threads.tech.entity.User;
 import threads.tech.entity.UserAddress;
+import threads.tech.exception.BusinessException;
+import threads.tech.exception.ErrorCode;
 import threads.tech.mapper.OrderMapper;
 import threads.tech.service.order.OrderReceiptPolicy;
 import threads.tech.mapper.UserAddressMapper;
@@ -104,7 +106,15 @@ public class UserProfileService {
     public UserAddressResponse createAddress(String email, UserAddressRequest request) {
         User user = getUserByEmail(email);
 
-        boolean isFirst = addressRepository.countByUser_Id(user.getId()) == 0;
+        long existingCount = addressRepository.countByUser_Id(user.getId());
+        if (existingCount >= 2) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Mỗi tài khoản chỉ được lưu tối đa 2 địa chỉ"
+            );
+        }
+
+        boolean isFirst = existingCount == 0;
         boolean shouldBeDefault = isFirst || Boolean.TRUE.equals(request.getIsDefault());
 
         if (shouldBeDefault) {

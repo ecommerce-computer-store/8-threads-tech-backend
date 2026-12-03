@@ -21,6 +21,8 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     boolean existsBySlugAndIdNot(String slug, Long id);
 
+    boolean existsByCategoryId(Long categoryId);
+
     // Lấy danh sách có Category và Brand
     @Override
     @EntityGraph(attributePaths = {"category", "brand"})
