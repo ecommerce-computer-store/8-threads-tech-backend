@@ -8,10 +8,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import threads.tech.common.constant.AfterSalesConstants;
 import threads.tech.dto.response.admin.OrderSummaryRow;
 import threads.tech.dto.response.admin.StatisticsResponse;
+import threads.tech.entity.Category;
 import threads.tech.exception.BusinessException;
 import threads.tech.repository.AfterSalesExchangeRepository;
 import threads.tech.repository.AfterSalesRefundRepository;
 import threads.tech.repository.AfterSalesRequestRepository;
+import threads.tech.repository.CategoryRepository;
 import threads.tech.repository.OrderItemRepository;
 import threads.tech.repository.OrderRepository;
 
@@ -32,6 +34,8 @@ class AdminStatisticsServiceTest {
     private OrderRepository orderRepository;
     @Mock
     private OrderItemRepository orderItemRepository;
+    @Mock
+    private CategoryRepository categoryRepository;
     @Mock
     private AfterSalesRequestRepository afterSalesRequestRepository;
     @Mock
@@ -55,9 +59,11 @@ class AdminStatisticsServiceTest {
     @Test
     void getStatistics_emptyData_returnsZerosSafely() {
         when(orderRepository.summarize(anyList(), any(), any())).thenReturn(new OrderSummaryRow(0L, BigDecimal.ZERO));
+        when(orderRepository.summarizeBreakdown(anyList(), any(), any())).thenReturn(Collections.emptyList());
         when(orderItemRepository.sumQuantity(anyList(), any(), any())).thenReturn(0L);
         when(orderRepository.countByStatusBetween(any(), any())).thenReturn(Collections.emptyList());
         when(orderRepository.dailyRevenue(anyList(), any(), any())).thenReturn(Collections.emptyList());
+        when(categoryRepository.findAll()).thenReturn(Collections.emptyList());
         when(orderItemRepository.summarizeByCategory(anyList(), any(), any())).thenReturn(Collections.emptyList());
         when(orderRepository.summarizeByPaymentMethod(anyList(), any(), any())).thenReturn(Collections.emptyList());
         when(orderItemRepository.findTopProductsDetailed(anyList(), any(), any(), any(), any()))
@@ -94,6 +100,10 @@ class AdminStatisticsServiceTest {
         when(orderRepository.summarize(anyList(), any(), any()))
                 .thenReturn(new OrderSummaryRow(10L, new BigDecimal("20000000")))
                 .thenReturn(new OrderSummaryRow(8L, new BigDecimal("10000000")));
+        when(orderRepository.summarizeBreakdown(anyList(), any(), any()))
+                .thenReturn(List.<Object[]>of(
+                        new Object[]{new BigDecimal("19800000"), new BigDecimal("100000"), new BigDecimal("300000"), new BigDecimal("20000000")}
+                ));
 
         when(orderItemRepository.sumQuantity(anyList(), any(), any()))
                 .thenReturn(15L)
@@ -130,6 +140,12 @@ class AdminStatisticsServiceTest {
                 new Object[]{Date.valueOf(LocalDate.of(2026, 10, 2)), 3L}
         ));
 
+        Category banPhim = Category.builder().name("Bàn phím").slug("ban-phim").status("ACTIVE").build();
+        banPhim.setId(1L);
+        Category keycap = Category.builder().name("Keycap").slug("keycap").status("ACTIVE").build();
+        keycap.setId(2L);
+        when(categoryRepository.findAll()).thenReturn(List.of(banPhim, keycap));
+
         when(orderItemRepository.summarizeByCategory(anyList(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{1L, "Bàn phím", 15L, new BigDecimal("20000000")}
         ));
@@ -160,6 +176,10 @@ class AdminStatisticsServiceTest {
                 .thenReturn(List.<Object[]>of(
                         new Object[]{101L, "THREAD 75", "/img/75.png", 2L, 1L, 3L, new BigDecimal("2000000")}
                 ));
+        when(orderItemRepository.sumQuantityByProductIds(anyList(), any(), any(), anyList()))
+                .thenReturn(List.<Object[]>of(
+                        new Object[]{101L, 10L}
+                ));
         when(afterSalesRefundRepository.summarizeByMethodAndStatusBetween(any(), any(), any()))
                 .thenReturn(List.<Object[]>of(
                         new Object[]{AfterSalesConstants.RefundMethod.BANK_TRANSFER, 2L, new BigDecimal("2000000")}
@@ -186,5 +206,16 @@ class AdminStatisticsServiceTest {
         assertEquals(1L, res.afterSales().exchanges().totalExchanges());
         assertEquals(3, res.dailyStats().size());
         assertEquals(new BigDecimal("2000000"), res.dailyStats().get(1).refundAmount());
+        assertEquals(2, res.categories().size());
+        assertEquals("Bàn phím", res.categories().get(0).categoryName());
+        assertEquals(100.0, res.categories().get(0).sharePercent());
+        assertEquals("Keycap", res.categories().get(1).categoryName());
+        assertEquals(BigDecimal.ZERO, res.categories().get(1).revenue());
+        assertEquals(0.0, res.categories().get(1).sharePercent());
+        assertEquals(new BigDecimal("19800000"), res.revenueBreakdown().subtotalAmount());
+        assertEquals(new BigDecimal("100000"), res.revenueBreakdown().discountAmount());
+        assertEquals(new BigDecimal("300000"), res.revenueBreakdown().shippingFee());
+        assertEquals(10L, res.afterSales().topProducts().get(0).unitsSold());
+        assertEquals(30.0, res.afterSales().topProducts().get(0).issueRatePercent());
     }
 }

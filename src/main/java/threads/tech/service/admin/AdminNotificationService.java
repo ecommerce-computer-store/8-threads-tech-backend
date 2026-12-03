@@ -7,6 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
+import threads.tech.common.constant.RevenueMetrics;
 import threads.tech.dto.response.admin.OrderSummaryRow;
 import threads.tech.entity.AdminNotificationSettings;
 import threads.tech.entity.AuditLog;
@@ -36,7 +37,7 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class AdminNotificationService {
 
-    private static final List<String> REVENUE_STATUSES = List.of("PENDING", "CONFIRMED", "SHIPPING", "DELIVERED");
+    private static final List<String> REVENUE_STATUSES = RevenueMetrics.REVENUE_STATUSES;
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter AUDIT_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 

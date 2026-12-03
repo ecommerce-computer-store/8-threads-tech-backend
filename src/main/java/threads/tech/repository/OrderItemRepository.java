@@ -91,4 +91,17 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
                                           @Param("from") LocalDateTime from,
                                           @Param("to") LocalDateTime to,
                                           @Param("productIds") List<Long> productIds);
+
+    @Query("""
+        select i.product.id, sum(i.quantity)
+        from OrderItem i
+        where i.order.status in :statuses
+          and i.order.createdAt >= :from and i.order.createdAt < :to
+          and i.product.id in :productIds
+        group by i.product.id
+        """)
+    List<Object[]> sumQuantityByProductIds(@Param("statuses") List<String> statuses,
+                                           @Param("from") LocalDateTime from,
+                                           @Param("to") LocalDateTime to,
+                                           @Param("productIds") List<Long> productIds);
 }

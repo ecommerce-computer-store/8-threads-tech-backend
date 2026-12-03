@@ -72,6 +72,18 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
                               @Param("from") LocalDateTime from,
                               @Param("to") LocalDateTime to);
 
+    @Query("""
+        select coalesce(sum(o.subtotalAmount), 0),
+               coalesce(sum(o.discountAmount), 0),
+               coalesce(sum(o.shippingFee), 0),
+               coalesce(sum(o.totalAmount), 0)
+        from Order o
+        where o.status in :statuses and o.createdAt >= :from and o.createdAt < :to
+        """)
+    List<Object[]> summarizeBreakdown(@Param("statuses") List<String> statuses,
+                                      @Param("from") LocalDateTime from,
+                                      @Param("to") LocalDateTime to);
+
     /** Native SQL vì cần DATE() để gom theo ngày. Trả về [ngày, doanh thu, số đơn] */
     @Query(value = """
         SELECT DATE(o.created_at), SUM(o.total_amount), COUNT(*)
