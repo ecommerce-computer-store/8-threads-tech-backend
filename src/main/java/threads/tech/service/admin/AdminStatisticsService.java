@@ -106,13 +106,32 @@ public class AdminStatisticsService {
         BigDecimal curAov = RevenueMetrics.averageOrderValue(curGrossRevenue, curOrdersBd);
         BigDecimal prevAov = RevenueMetrics.averageOrderValue(prevGrossRevenue, prevOrdersBd);
 
-        RevenueBreakdown revenueBreakdown = buildRevenueBreakdown(from, to, curGrossRevenue, curRefunded, curNetRevenue);
+        List<Object[]> curBreakdownRows = orderRepository.summarizeBreakdown(REVENUE_STATUSES, from, to);
+        List<Object[]> prevBreakdownRows = orderRepository.summarizeBreakdown(REVENUE_STATUSES, prevFrom, from);
+        BigDecimal curShippingFee = extractShippingFee(curBreakdownRows);
+        BigDecimal prevShippingFee = extractShippingFee(prevBreakdownRows);
+        BigDecimal curRevenueExclShipping = curGrossRevenue.subtract(curShippingFee).max(BigDecimal.ZERO);
+        BigDecimal prevRevenueExclShipping = prevGrossRevenue.subtract(prevShippingFee).max(BigDecimal.ZERO);
+
+        List<Object[]> curExchangeRows = afterSalesExchangeRepository.summarizeBetween(from, to);
+        List<Object[]> prevExchangeRows = afterSalesExchangeRepository.summarizeBetween(prevFrom, from);
+        BigDecimal curExchangePriceDiff = extractExchangePriceDiff(curExchangeRows);
+        BigDecimal prevExchangePriceDiff = extractExchangePriceDiff(prevExchangeRows);
+
+        BigDecimal curReturnedOrders = BigDecimal.valueOf(
+                afterSalesRequestRepository.countDistinctOrdersByTypeAndStatusNotInBetween(
+                        AfterSalesConstants.Type.RETURN, REJECTED_OR_CANCELLED_STATUSES, from, to));
+        BigDecimal prevReturnedOrders = BigDecimal.valueOf(
+                afterSalesRequestRepository.countDistinctOrdersByTypeAndStatusNotInBetween(
+                        AfterSalesConstants.Type.RETURN, REJECTED_OR_CANCELLED_STATUSES, prevFrom, from));
+
+        RevenueBreakdown revenueBreakdown = buildRevenueBreakdown(curBreakdownRows, curGrossRevenue, curRefunded, curNetRevenue);
         OrderStatusSummary orderStatusSummary = buildOrderStatusSummary(from, to);
         List<DailyStat> dailyStats = buildDailyStats(fromDate, toDate, from, to);
         List<CategoryStat> categories = buildCategoryStats(from, to);
         List<PaymentMethodStat> paymentMethods = buildPaymentMethodStats(from, to);
         List<TopProductStat> topProducts = buildTopProducts(from, to, prevFrom, categoryId);
-        AfterSalesStats afterSales = buildAfterSalesStats(from, to, curOrderCount, curRefundRows);
+        AfterSalesStats afterSales = buildAfterSalesStats(from, to, curOrderCount, curRefundRows, curExchangeRows);
 
         return new StatisticsResponse(
                 fromDate,
@@ -122,7 +141,11 @@ public class AdminStatisticsService {
                 actualDays,
                 metric(curGrossRevenue, prevGrossRevenue),
                 metric(curNetRevenue, prevNetRevenue),
+                metric(curRevenueExclShipping, prevRevenueExclShipping),
+                metric(curShippingFee, prevShippingFee),
                 metric(curRefunded, prevRefunded),
+                metric(curExchangePriceDiff, prevExchangePriceDiff),
+                metric(curReturnedOrders, prevReturnedOrders),
                 metric(curOrdersBd, prevOrdersBd),
                 metric(curItems, prevItems),
                 metric(curAov, prevAov),
@@ -142,9 +165,22 @@ public class AdminStatisticsService {
         return new Metric(mv.current(), mv.previous(), mv.changePercent());
     }
 
-    private RevenueBreakdown buildRevenueBreakdown(LocalDateTime from, LocalDateTime to,
+    private BigDecimal extractShippingFee(List<Object[]> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        return toBigDecimal(rows.get(0)[2]);
+    }
+
+    private BigDecimal extractExchangePriceDiff(List<Object[]> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        return toBigDecimal(rows.get(0)[2]);
+    }
+
+    private RevenueBreakdown buildRevenueBreakdown(List<Object[]> rows,
                                                    BigDecimal grossRevenue, BigDecimal refunded, BigDecimal netRevenue) {
-        List<Object[]> rows = orderRepository.summarizeBreakdown(REVENUE_STATUSES, from, to);
         if (rows == null || rows.isEmpty()) {
             return new RevenueBreakdown(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                     grossRevenue, refunded, netRevenue);
@@ -347,7 +383,8 @@ public class AdminStatisticsService {
     }
 
     private AfterSalesStats buildAfterSalesStats(LocalDateTime from, LocalDateTime to, long validOrders,
-                                                 List<Object[]> refundStatusRows) {
+                                                 List<Object[]> refundStatusRows,
+                                                 List<Object[]> exchangeRows) {
         long total = 0;
         long returns = 0;
         long exchanges = 0;
@@ -380,7 +417,7 @@ public class AdminStatisticsService {
         double approvalRate = decided == 0 ? 0.0 : round1(completed * 100.0 / decided);
 
         RefundStats refundStats = buildRefundStats(from, to, refundStatusRows);
-        ExchangeStats exchangeStats = buildExchangeStats(from, to);
+        ExchangeStats exchangeStats = buildExchangeStats(exchangeRows);
         List<ReasonStat> reasons = buildReasonStats(from, to);
         List<AfterSalesProductStat> topAfterSalesProducts = buildTopAfterSalesProducts(from, to);
 
@@ -445,9 +482,8 @@ public class AdminStatisticsService {
         );
     }
 
-    private ExchangeStats buildExchangeStats(LocalDateTime from, LocalDateTime to) {
-        List<Object[]> rows = afterSalesExchangeRepository.summarizeBetween(from, to);
-        if (rows.isEmpty()) {
+    private ExchangeStats buildExchangeStats(List<Object[]> rows) {
+        if (rows == null || rows.isEmpty()) {
             return new ExchangeStats(0, 0, BigDecimal.ZERO, BigDecimal.ZERO);
         }
         Object[] row = rows.get(0);

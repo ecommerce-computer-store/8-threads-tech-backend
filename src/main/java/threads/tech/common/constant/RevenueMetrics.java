@@ -14,11 +14,11 @@ public final class RevenueMetrics {
     private RevenueMetrics() {}
 
     /**
-     * Đơn hàng hợp lệ được tính doanh thu: đã đặt thành công và chưa hủy.
-     * Loại trừ PENDING_PAYMENT (chưa thanh toán online) và CANCELLED (đã hủy).
+     * Đơn hàng hợp lệ được tính doanh thu: đã xác nhận trở lên.
+     * Loại trừ PENDING (chờ xác nhận), PENDING_PAYMENT (chưa thanh toán online) và CANCELLED (đã hủy).
      */
     public static final List<String> REVENUE_STATUSES = List.of(
-            "PENDING", "CONFIRMED", "SHIPPING", "DELIVERED"
+            "CONFIRMED", "SHIPPING", "DELIVERED"
     );
 
     public record MetricValues(BigDecimal current, BigDecimal previous, Double changePercent) {}
@@ -31,7 +31,7 @@ public final class RevenueMetrics {
         if (prev.signum() != 0) {
             change = cur.subtract(prev)
                     .multiply(BigDecimal.valueOf(100))
-                    .divide(prev, 1, RoundingMode.HALF_UP)
+                    .divide(prev.abs(), 1, RoundingMode.HALF_UP)
                     .doubleValue();
         }
         return new MetricValues(cur, prev, change);

@@ -11,6 +11,7 @@ import threads.tech.common.constant.AfterSalesConstants;
 import threads.tech.entity.AfterSalesRequest;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -93,6 +94,20 @@ public interface AfterSalesRequestRepository
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to,
             Pageable pageable
+    );
+
+    @Query("""
+            SELECT COUNT(DISTINCT r.order.id)
+            FROM AfterSalesRequest r
+            WHERE r.type = :type
+              AND r.status NOT IN :excludedStatuses
+              AND r.createdAt >= :from AND r.createdAt < :to
+            """)
+    long countDistinctOrdersByTypeAndStatusNotInBetween(
+            @Param("type") AfterSalesConstants.Type type,
+            @Param("excludedStatuses") Collection<AfterSalesConstants.RequestStatus> excludedStatuses,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
     );
 
     Optional<AfterSalesRequest> findByIdAndUser_EmailIgnoreCase(

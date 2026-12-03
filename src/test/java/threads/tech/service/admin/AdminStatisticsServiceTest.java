@@ -80,6 +80,8 @@ class AdminStatisticsServiceTest {
         when(afterSalesRefundRepository.dailyRefundAmount(anyString(), any(), any()))
                 .thenReturn(Collections.emptyList());
         when(afterSalesExchangeRepository.summarizeBetween(any(), any())).thenReturn(Collections.emptyList());
+        when(afterSalesRequestRepository.countDistinctOrdersByTypeAndStatusNotInBetween(any(), anyCollection(), any(), any()))
+                .thenReturn(0L);
 
         StatisticsResponse res = statisticsService.getStatistics(7, null, null, null);
 
@@ -87,9 +89,16 @@ class AdminStatisticsServiceTest {
         assertEquals(7, res.dailyStats().size());
         assertEquals(BigDecimal.ZERO, res.grossRevenue().value());
         assertEquals(BigDecimal.ZERO, res.netRevenue().value());
+        assertEquals(BigDecimal.ZERO, res.totalRevenueExclShipping().value());
+        assertEquals(BigDecimal.ZERO, res.totalShippingFee().value());
         assertEquals(BigDecimal.ZERO, res.refundedAmount().value());
+        assertEquals(BigDecimal.ZERO, res.exchangePriceDifference().value());
+        assertEquals(BigDecimal.ZERO, res.returnedOrderCount().value());
         assertEquals(0.0, res.afterSales().returnRatePercent());
         assertEquals(0.0, res.afterSales().approvalRatePercent());
+        assertFalse(AdminStatisticsService.REVENUE_STATUSES.contains("PENDING"));
+        assertFalse(AdminStatisticsService.REVENUE_STATUSES.contains("PENDING_PAYMENT"));
+        assertEquals(List.of("CONFIRMED", "SHIPPING", "DELIVERED"), AdminStatisticsService.REVENUE_STATUSES);
     }
 
     @Test
@@ -103,6 +112,9 @@ class AdminStatisticsServiceTest {
         when(orderRepository.summarizeBreakdown(anyList(), any(), any()))
                 .thenReturn(List.<Object[]>of(
                         new Object[]{new BigDecimal("19800000"), new BigDecimal("100000"), new BigDecimal("300000"), new BigDecimal("20000000")}
+                ))
+                .thenReturn(List.<Object[]>of(
+                        new Object[]{new BigDecimal("9900000"), new BigDecimal("100000"), new BigDecimal("200000"), new BigDecimal("10000000")}
                 ));
 
         when(orderItemRepository.sumQuantity(anyList(), any(), any()))
@@ -187,7 +199,13 @@ class AdminStatisticsServiceTest {
         when(afterSalesExchangeRepository.summarizeBetween(any(), any()))
                 .thenReturn(List.<Object[]>of(
                         new Object[]{1L, 1L, new BigDecimal("300000"), new BigDecimal("30000")}
+                ))
+                .thenReturn(List.<Object[]>of(
+                        new Object[]{1L, 1L, new BigDecimal("150000"), new BigDecimal("30000")}
                 ));
+        when(afterSalesRequestRepository.countDistinctOrdersByTypeAndStatusNotInBetween(any(), anyCollection(), any(), any()))
+                .thenReturn(2L)
+                .thenReturn(1L);
 
         StatisticsResponse res = statisticsService.getStatistics(7, from, to, null);
 
@@ -195,6 +213,15 @@ class AdminStatisticsServiceTest {
         assertEquals(new BigDecimal("20000000"), res.grossRevenue().value());
         assertEquals(new BigDecimal("2000000"), res.refundedAmount().value());
         assertEquals(new BigDecimal("18000000"), res.netRevenue().value());
+        assertEquals(new BigDecimal("19700000"), res.totalRevenueExclShipping().value());
+        assertEquals(new BigDecimal("9800000"), res.totalRevenueExclShipping().previous());
+        assertEquals(new BigDecimal("300000"), res.totalShippingFee().value());
+        assertEquals(new BigDecimal("200000"), res.totalShippingFee().previous());
+        assertEquals(50.0, res.totalShippingFee().changePercent());
+        assertEquals(new BigDecimal("300000"), res.exchangePriceDifference().value());
+        assertEquals(100.0, res.exchangePriceDifference().changePercent());
+        assertEquals(new BigDecimal("2"), res.returnedOrderCount().value());
+        assertEquals(100.0, res.returnedOrderCount().changePercent());
         assertEquals(100.0, res.grossRevenue().changePercent());
         assertEquals(100.0, res.topProducts().get(0).growthPercent());
 
