@@ -110,20 +110,15 @@ docker start threads-tech-mariadb
 
 Nếu sử dụng máy chủ MariaDB có sẵn, hãy tạo database `eight_threads_tech` và thay thông tin kết nối ở bước tiếp theo cho phù hợp. Ứng dụng tự cập nhật các bảng JPA khi khởi động; không cần chạy file migration riêng.
 
-### 3. Khai báo cấu hình cần thiết
+### 3. Khai báo cấu hình
 
-Trong cùng cửa sổ PowerShell sẽ chạy ứng dụng, khai báo thông tin database và khóa Google AI. Tạo khóa Google AI tại [Google AI Studio](https://aistudio.google.com/apikey):
+Tạo file `.env` từ mẫu rồi cập nhật các giá trị phù hợp với môi trường của bạn:
 
 ```powershell
-$env:SPRING_DATASOURCE_URL = "jdbc:mariadb://localhost:3306/eight_threads_tech"
-$env:SPRING_DATASOURCE_USERNAME = "root"
-$env:SPRING_DATASOURCE_PASSWORD = "localpass"
-$env:SPRING_AI_GOOGLE_GENAI_API_KEY = "THAY_BANG_GOOGLE_AI_API_KEY"
-$env:SPRING_AI_GOOGLE_GENAI_EMBEDDING_API_KEY = "THAY_BANG_GOOGLE_AI_API_KEY"
-$env:TELEGRAM_POLLING_ENABLED = "false"
+Copy-Item .env.example .env
 ```
 
-Thay `THAY_BANG_GOOGLE_AI_API_KEY` bằng khóa API của bạn. Tắt Telegram polling để môi trường chạy cục bộ không kết nối đến bot dùng chung của dự án. Những biến này chỉ có hiệu lực trong cửa sổ PowerShell hiện tại.
+Điền khóa Google AI tại [Google AI Studio](https://aistudio.google.com/apikey), thông tin database và các dịch vụ bạn sử dụng. `.env` được Spring Boot nạp khi ứng dụng khởi động và đã được Git bỏ qua; không commit file này. Để chạy cục bộ mà không kết nối bot dùng chung, giữ `TELEGRAM_POLLING_ENABLED=false`.
 
 ### 4. Chạy backend
 
@@ -151,15 +146,9 @@ Database mới sẽ chưa có dữ liệu sản phẩm, tài khoản quản tr�
 
 ### Chạy trên macOS hoặc Linux
 
-Các lệnh tương đương:
-
 ```bash
-export SPRING_DATASOURCE_URL="jdbc:mariadb://localhost:3306/eight_threads_tech"
-export SPRING_DATASOURCE_USERNAME="root"
-export SPRING_DATASOURCE_PASSWORD="localpass"
-export SPRING_AI_GOOGLE_GENAI_API_KEY="THAY_BANG_GOOGLE_AI_API_KEY"
-export SPRING_AI_GOOGLE_GENAI_EMBEDDING_API_KEY="THAY_BANG_GOOGLE_AI_API_KEY"
-export TELEGRAM_POLLING_ENABLED="false"
+cp .env.example .env
+# Chỉnh sửa .env và điền cấu hình cho môi trường của bạn
 ./mvnw spring-boot:run
 ```
 
@@ -190,7 +179,7 @@ Danh sách endpoint đầy đủ, schema request/response và chức năng thử
 
 ## Cấu hình tích hợp
 
-Các chức năng AI, email OTP, đăng nhập Google, tải ảnh, thanh toán và thông báo Telegram cần thông tin xác thực tương ứng. Cấu hình các giá trị này bằng biến môi trường hoặc cấu hình cục bộ không được commit:
+Các chức năng AI, email OTP, đăng nhập Google, tải ảnh, thanh toán và thông báo Telegram cần thông tin xác thực tương ứng. Khai báo các giá trị trong `.env` (xem `.env.example`):
 
 | Tích hợp | Các thuộc tính cần cấu hình | Chức năng liên quan |
 |---|---|---|
