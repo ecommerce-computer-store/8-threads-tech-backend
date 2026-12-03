@@ -4,12 +4,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import threads.tech.dto.request.coupon.CouponRequest;
 import threads.tech.entity.Coupon;
 import threads.tech.exception.BusinessException;
+import threads.tech.mapper.CouponMapper;
 import threads.tech.repository.CouponRepository;
 import threads.tech.repository.CouponUsageRepository;
+import org.mapstruct.factory.Mappers;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -26,6 +29,8 @@ class AdminCouponServiceTest {
     CouponRepository couponRepository;
     @Mock
     CouponUsageRepository couponUsageRepository;
+    @Spy
+    CouponMapper couponMapper = Mappers.getMapper(CouponMapper.class);
     @InjectMocks
     AdminCouponService adminCouponService;
 
@@ -88,8 +93,8 @@ class AdminCouponServiceTest {
         request.setMinOrderValue(BigDecimal.ZERO);
         request.setUsageLimit(20);
         request.setPerUserUsageLimit(1);
-        request.setStartsAt(LocalDateTime.of(2026, 6, 1, 0, 0));
-        request.setExpiresAt(LocalDateTime.of(2026, 7, 1, 0, 0));
+        request.setStartsAt(LocalDateTime.now().plusDays(1));
+        request.setExpiresAt(LocalDateTime.now().plusDays(30));
         request.setStatus("ACTIVE");
         return request;
     }
