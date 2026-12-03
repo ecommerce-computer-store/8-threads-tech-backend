@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import threads.tech.dto.response.product.ProductCardResponse;
@@ -13,6 +14,7 @@ import threads.tech.entity.ProductImage;
 import threads.tech.entity.Product;
 import threads.tech.entity.ProductVariant;
 import threads.tech.repository.ProductRepository;
+import threads.tech.repository.spec.ProductSpecifications;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -32,6 +34,8 @@ public class ProductSematicSearchService {
     private final VectorStore vectorStore;
     private final ProductRepository repo;
 
+    private static final int FILTERED_CANDIDATES = 40; // có bộ lọc thì lấy rộng hơn rồi mới lọc
+
     @Transactional(readOnly = true)
     public List<Product> search(String query, BigDecimal maxPrice) {
         if (query == null || query.isBlank()) return List.of();
@@ -46,16 +50,57 @@ public class ProductSematicSearchService {
     }
 
     @Transactional(readOnly = true)
-    public List<ProductCardResponse> searchForApi(String query, BigDecimal maxPrice) {
+    public List<ProductCardResponse> searchForApi(String query, ProductSpecifications.Filter filter) {
         if (query == null || query.isBlank()) return List.of();
-        return findProducts(query, CANDIDATES).stream()
-                .filter(this::isActive)
-                .filter(this::hasStock)
-                .filter(p -> maxPrice == null || activeVariants(p).stream()
-                        .anyMatch(v -> v.getPrice().compareTo(maxPrice) <= 0))
+
+        // 1. Vector DB: id sản phẩm theo độ liên quan với câu hỏi
+        List<Long> ids = findProductIds(query, hasFilter(filter) ? FILTERED_CANDIDATES : CANDIDATES);
+        if (ids.isEmpty()) return List.of();
+
+        // 2. DB: lọc giá / layout / kết nối / switch / danh mục / còn hàng trong đúng các id đó
+        Specification<Product> inIds = (p, q, cb) -> p.get("id").in(ids);
+        Map<Long, Product> byId = repo.findAll(ProductSpecifications.of(filter).and(inIds)).stream()
+                .collect(Collectors.toMap(Product::getId, p -> p));
+
+        // 3. Giữ thứ tự liên quan của AI
+        return ids.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
                 .limit(MAX_RESULTS)
                 .map(this::toCard)
                 .toList();
+    }
+
+    private boolean hasFilter(ProductSpecifications.Filter f) {
+        return f != null && (f.categoryId() != null || f.minPrice() != null || f.maxPrice() != null
+                || f.layout() != null || f.connectionType() != null || f.switchType() != null);
+    }
+
+    private List<Long> findProductIds(String query, int topK) {
+        List<Document> docs = vectorStore.similaritySearch(
+                SearchRequest.builder().query(query).topK(topK).build());
+
+        List<Long> ids = docs.stream()
+                .map(d -> d.getMetadata().get("productId"))
+                .filter(Number.class::isInstance)
+                .map(Number.class::cast)
+                .map(Number::longValue)
+                .distinct()
+                .toList();
+
+        if (ids.isEmpty()) {
+            log.warn("VectorDB results are missing productId metadata; no products can be resolved.");
+        }
+        return ids;
+    }
+
+    private List<Product> findProducts(String query, int topK) {
+        List<Long> ids = findProductIds(query, topK);
+        if (ids.isEmpty()) return List.of();
+
+        Map<Long, Product> byId = repo.findAllById(ids).stream()
+                .collect(Collectors.toMap(Product::getId, p -> p));
+        return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
     }
 
     private ProductCardResponse toCard(Product product) {
@@ -165,33 +210,6 @@ public class ProductSematicSearchService {
     @Transactional
     public void removeProduct(Long productId) {
         vectorStore.delete(List.of(documentId(productId)));
-    }
-
-    private List<Product> findProducts(String query, int topK) {
-        List<Document> docs = vectorStore.similaritySearch(
-                SearchRequest.builder().query(query).topK(topK).build());
-
-        List<Long> ids = docs.stream()
-                .map(d -> d.getMetadata().get("productId"))
-                .filter(Number.class::isInstance)
-                .map(Number.class::cast)
-                .map(Number::longValue)
-                .distinct()
-                .toList();
-
-        if (ids.isEmpty()) {
-            log.warn("VectorDB results are missing productId metadata; no products can be resolved.");
-            return List.of();
-        }
-
-        Map<Long, Product> byId = repo.findAllById(ids).stream()
-                .collect(Collectors.toMap(Product::getId, p -> p));
-
-        List<Product> products = ids.stream()
-                .map(byId::get)
-                .filter(Objects::nonNull)
-                .toList();
-        return products;
     }
 
     private Document toDocument(Product product) {

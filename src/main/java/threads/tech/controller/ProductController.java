@@ -14,6 +14,7 @@ import threads.tech.dto.response.product.ProductCardResponse;
 import threads.tech.dto.response.product.ProductDetailResponse;
 import threads.tech.dto.response.product.ProductResponse;
 import threads.tech.dto.response.product.ProductReviewResponse;
+import threads.tech.repository.spec.ProductSpecifications;
 import threads.tech.service.product.ProductDetailService;
 import threads.tech.service.product.ProductQueryService;
 import threads.tech.service.product.ProductService;
@@ -101,9 +102,16 @@ public class ProductController {
     @GetMapping("/semantic-search")
     public ResponseEntity<ApiResponse<List<ProductCardResponse>>> semanticSearch(
             @RequestParam String query,
-            @RequestParam(required = false) BigDecimal maxPrice) {
-        List<ProductCardResponse> results = productSematicSearchService
-                .searchForApi(query, maxPrice);
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(required = false) String layout,
+            @RequestParam(required = false) String connectionType,
+            @RequestParam(required = false) String switchType) {
+        // search = null: phần "hiểu câu hỏi" do vector DB lo; inStock = true như cũ
+        ProductSpecifications.Filter filter = new ProductSpecifications.Filter(
+                null, categoryId, minPrice, maxPrice, layout, connectionType, switchType, true);
+        List<ProductCardResponse> results = productSematicSearchService.searchForApi(query, filter);
         return ResponseEntity.ok(ApiResponse.success("Tìm kiếm ngữ nghĩa thành công", results));
     }
 

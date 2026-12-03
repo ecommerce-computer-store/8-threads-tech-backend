@@ -31,6 +31,10 @@ public class AdminAfterSalesRequestResponse {
     private String description;
     private String status;
 
+    private String productSku;
+    private String oldVariantName;
+    private String targetProductName;
+
     private String customerName;
     private String customerEmail;
     private String customerPhone;

@@ -1,4 +1,3 @@
-
 package threads.tech.service.product;
 
 import lombok.RequiredArgsConstructor;
@@ -7,12 +6,17 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import threads.tech.common.api.PageResponse;
 import threads.tech.dto.response.product.*;
+import threads.tech.entity.Product;
+import threads.tech.repository.ProductImageRepository;
 import threads.tech.repository.ProductRepository;
+import threads.tech.repository.spec.ProductSpecifications;
 import threads.tech.repository.ProductVariantRepository;
 
 import java.math.BigDecimal;
@@ -29,6 +33,7 @@ public class ProductQueryService {
     private static final List<String> SPEC_KEYS =
             List.of("layout", "material", "connectivity");
 
+    private final ProductImageRepository productImageRepository;
     private final ProductRepository productRepository;
     private final ProductVariantRepository productVariantRepository;
 
@@ -104,24 +109,57 @@ public class ProductQueryService {
         String safeSortBy = normalizeSortBy(sortBy);
         String safeSortDirection = normalizeSortDirection(sortDirection);
 
-        // PageRequest không truyền Sort vì Repository đã ORDER BY
-        Pageable pageable = PageRequest.of(page, size);
+        ProductSpecifications.Filter filter = new ProductSpecifications.Filter(
+                normalize(search),
+                categoryId,
+                minPrice,
+                maxPrice,
+                normalize(layout),
+                normalize(connectionType),
+                normalize(switchType),
+                inStock
+        );
 
-        // Lấy danh sách sản phẩm đã lọc và sắp xếp từ Database
-        Page<ProductCardRow> result =
-                productRepository.findCardRowsFiltered(
-                        normalize(search),
-                        categoryId,
-                        minPrice,
-                        maxPrice,
-                        normalize(layout),
-                        normalize(connectionType),
-                        normalize(switchType),
-                        inStock,
-                        safeSortBy,
-                        safeSortDirection,
-                        pageable
-                );
+        Specification<Product> spec = ProductSpecifications.of(filter);
+        Pageable pageable;
+
+        if ("price".equals(safeSortBy)) {
+            // Giá thấp nhất là subquery -> sắp xếp trong Specification
+            spec = spec.and(ProductSpecifications.orderByMinPrice("asc".equals(safeSortDirection)));
+            pageable = PageRequest.of(page, size);
+        } else {
+            Sort.Direction dir = "asc".equals(safeSortDirection) ? Sort.Direction.ASC : Sort.Direction.DESC;
+            Sort sort = Sort.by(dir, safeSortBy);
+            if (!"createdAt".equals(safeSortBy) && !"id".equals(safeSortBy)) {
+                sort = sort.and(Sort.by(Sort.Direction.DESC, "createdAt"));
+            }
+            pageable = PageRequest.of(page, size, sort.and(Sort.by(Sort.Direction.DESC, "id")));
+        }
+
+        // 1 query lấy trang + 1 query đếm (Spring Data tự sinh từ cùng spec)
+        Page<Product> products = productRepository.findAll(spec, pageable);
+
+        // Ảnh chính của cả trang trong 1 query
+        Map<Long, String> primaryImages = products.isEmpty()
+                ? Map.of()
+                : productImageRepository.findPrimaryImageUrls(
+                products.map(Product::getId).getContent()
+        ).stream().collect(Collectors.toMap(
+                row -> (Long) row[0],
+                row -> (String) row[1]
+        ));
+
+        Page<ProductCardRow> result = products.map(p -> new ProductCardRow(
+                p.getId(),
+                p.getName(),
+                p.getSlug(),
+                p.getBrand() != null ? p.getBrand().getName() : null,
+                p.getCategory() != null ? p.getCategory().getName() : null,
+                p.getShortDescription(),
+                p.getSpecifications(),
+                primaryImages.get(p.getId()),
+                p.getStatus()
+        ));
 
         // Lấy ID các sản phẩm trong trang hiện tại
         List<Long> ids = result.getContent()
