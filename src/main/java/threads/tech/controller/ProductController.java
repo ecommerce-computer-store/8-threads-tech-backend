@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import threads.tech.common.api.ApiResponse;
 import threads.tech.common.api.PageResponse;
 import threads.tech.common.constant.PagingConstants;
+import threads.tech.dto.request.product.ProductFilterRequest;
 import threads.tech.dto.request.product.ProductRequest;
 import threads.tech.dto.request.product.CreateProductReviewRequest;
 import threads.tech.dto.response.product.ProductCardResponse;
@@ -41,51 +42,8 @@ public class ProductController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<ProductCardResponse>>> getAll(
-            @RequestParam(defaultValue = PagingConstants.DEFAULT_PAGE_NUMBER)
-            int page,
-
-            @RequestParam(defaultValue = PagingConstants.DEFAULT_PAGE_SIZE)
-            int size,
-
-            @RequestParam(defaultValue = PagingConstants.DEFAULT_SORT_BY)
-            String sortBy,
-
-            @RequestParam(defaultValue = PagingConstants.DEFAULT_SORT_DIRECTION)
-            String sortDirection,
-
-            @RequestParam(required = false)
-            String search,
-
-            @RequestParam(required = false)
-            Long categoryId,
-
-            @RequestParam(required = false)
-            BigDecimal minPrice,
-
-            @RequestParam(required = false)
-            BigDecimal maxPrice,
-
-            @RequestParam(required = false)
-            String layout,
-
-            @RequestParam(required = false)
-            String connectionType,
-
-            @RequestParam(required = false)
-            String switchType,
-
-            @RequestParam(required = false)
-            Boolean inStock
-    ) {
-        return ResponseEntity.ok(
-                ApiResponse.success(
-                        productQueryService.getAll(
-                                page, size, sortBy, sortDirection,
-                                search, categoryId, minPrice, maxPrice,
-                                layout, connectionType, switchType, inStock
-                        )
-                )
-        );
+            @ModelAttribute ProductFilterRequest filter) {
+        return ResponseEntity.ok(ApiResponse.success(productQueryService.getAll(filter)));
     }
 
     // MỚI - GET: Trang chi tiết cho khách (theo slug), gồm cả đánh giá trang đầu

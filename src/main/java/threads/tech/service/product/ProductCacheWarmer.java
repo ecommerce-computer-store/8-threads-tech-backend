@@ -6,6 +6,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import threads.tech.dto.request.product.ProductFilterRequest;
 
 @Component
 @RequiredArgsConstructor
@@ -14,19 +15,10 @@ public class ProductCacheWarmer {
 
     private final ProductQueryService productQueryService;
 
-    // Các trang FE hay gọi. Key phải trùng tham số FE gửi: page-size-sortBy-sortDirection
+    // Các trang FE hay gọi (trang đầu, không lọc). Khóa cache tự khớp nhờ ProductFilterRequest.cacheKey()
     private void refreshHotPages() {
-        productQueryService.refresh(
-                0, 9, "id", "asc",
-                null, null, null, null,
-                null, null, null, null
-        );
-
-        productQueryService.refresh(
-                0, 9, "createdAt", "desc",
-                null, null, null, null,
-                null, null, null, null
-        );
+        productQueryService.refresh(ProductFilterRequest.firstPage("id", "asc"));
+        productQueryService.refresh(ProductFilterRequest.firstPage("createdAt", "desc"));
     }
 
     // Làm nóng khi app khởi động xong

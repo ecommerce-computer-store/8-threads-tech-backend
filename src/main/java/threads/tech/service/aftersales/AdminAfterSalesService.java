@@ -1,7 +1,5 @@
-
 package threads.tech.service.aftersales;
 
-import threads.tech.mapper.AfterSalesMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,7 +9,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
-import threads.tech.common.constant.AfterSalesConstants;
+import threads.tech.common.constant.AfterSalesConstants.RequestStatus;
+import threads.tech.common.constant.AfterSalesConstants.Type;
 import threads.tech.dto.request.aftersales.AdminCompleteExchangeRequest;
 import threads.tech.dto.request.aftersales.AdminCompleteReturnInspectionRequest;
 import threads.tech.dto.request.aftersales.AdminInspectReturnRequest;
@@ -21,6 +20,7 @@ import threads.tech.dto.response.aftersales.AdminExchangePricePreviewResponse;
 import threads.tech.entity.*;
 import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
+import threads.tech.mapper.AfterSalesMapper;
 import threads.tech.repository.*;
 import threads.tech.service.EmailService;
 
@@ -29,6 +29,18 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * Xử lý yêu cầu hậu mãi phía ADMIN.
+ *
+ * Luồng chung của RETURN và EXCHANGE:
+ *   PENDING -> APPROVED -> RECEIVED -> INSPECTING -> (bước riêng của từng loại)
+ *
+ *   RETURN  : INSPECTING -> WAITING_REFUND_INFO   (tiếp theo ở RefundApprovalService)
+ *   EXCHANGE: INSPECTING -> WAITING_EXCHANGE -> COMPLETED
+ *
+ * Các bước giống nhau được viết MỘT lần trong phần "DÙNG CHUNG", hàm public
+ * của từng loại chỉ gọi lại với Type tương ứng, nên controller không phải đổi.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -40,697 +52,389 @@ public class AdminAfterSalesService {
     private final AfterSalesStatusHistoryRepository statusHistoryRepository;
     private final ProductVariantRepository productVariantRepository;
     private final AfterSalesExchangeRepository afterSalesExchangeRepository;
-
     private final EmailService emailService;
 
     // ==================== RETURN ====================
 
-    // 1. Danh sách yêu cầu RETURN
     @Transactional(readOnly = true)
-    public List<AdminAfterSalesRequestResponse> getReturnRequests(
-            String status
-    ) {
-        List<AfterSalesRequest> requests;
-
-        if (!StringUtils.hasText(status)) {
-            requests = afterSalesRequestRepository
-                    .findByTypeOrderByCreatedAtDesc(
-                            AfterSalesConstants.Type.RETURN
-                    );
-        } else {
-            AfterSalesConstants.RequestStatus requestStatus;
-
-            try {
-                requestStatus =
-                        AfterSalesConstants.RequestStatus.valueOf(
-                                status.trim().toUpperCase()
-                        );
-            } catch (IllegalArgumentException ex) {
-                throw new BusinessException(
-                        ErrorCode.INVALID_REQUEST,
-                        "Trạng thái yêu cầu không hợp lệ"
-                );
-            }
-
-            requests = afterSalesRequestRepository
-                    .findByTypeAndStatusOrderByCreatedAtDesc(
-                            AfterSalesConstants.Type.RETURN,
-                            requestStatus
-                    );
-        }
-
-        return requests.stream()
-                .map(afterSalesMapper::toAdminResponse)
-                .toList();
+    public List<AdminAfterSalesRequestResponse> getReturnRequests(String status) {
+        return listRequests(Type.RETURN, status);
     }
 
-    // 2. Chi tiết yêu cầu RETURN
     @Transactional(readOnly = true)
     public AdminAfterSalesRequestResponse getReturnDetail(Long id) {
-        AfterSalesRequest request = afterSalesRequestRepository
-                .findById(id)
-                .filter(item ->
-                        item.getType() == AfterSalesConstants.Type.RETURN
-                )
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.INVALID_REQUEST,
-                                "Không tìm thấy yêu cầu RETURN"
-                        )
-                );
-
-        return afterSalesMapper.toAdminResponse(request);
+        return getDetail(Type.RETURN, id);
     }
 
-    // 3. ADMIN chấp nhận RETURN
     @Transactional
-    public AdminAfterSalesRequestResponse approveReturn(
-            Long id,
-            String adminEmail,
-            String adminNote
-    ) {
-        User admin = getAdminUser(adminEmail);
-
-        AfterSalesRequest request = getRequestForUpdate(id);
-
-        validatePending(request);
-
-        AfterSalesConstants.RequestStatus oldStatus =
-                request.getStatus();
-
-        request.setStatus(
-                AfterSalesConstants.RequestStatus.APPROVED
-        );
-
-        request.setApprovedBy(admin);
-        request.setApprovedAt(LocalDateTime.now());
-
-        if (StringUtils.hasText(adminNote)) {
-            request.setAdminNote(adminNote.trim());
-        }
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.APPROVED.name(),
-                admin,
-                StringUtils.hasText(adminNote)
-                        ? adminNote.trim()
-                        : "ADMIN chấp nhận yêu cầu RETURN"
-        );
-
-        AfterSalesRequest saved =
-                afterSalesRequestRepository.save(request);
-
-        sendAfterSalesEmailAfterCommit(saved, true);
-
-        return afterSalesMapper.toAdminResponse(saved);
+    public AdminAfterSalesRequestResponse approveReturn(Long id, String adminEmail, String adminNote) {
+        return approve(Type.RETURN, id, adminEmail, adminNote);
     }
 
-    // 4. ADMIN từ chối RETURN
     @Transactional
-    public AdminAfterSalesRequestResponse rejectReturn(
-            Long id,
-            String adminEmail,
-            String rejectReason
-    ) {
-        if (!StringUtils.hasText(rejectReason)) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng nhập lý do từ chối"
-            );
-        }
+    public AdminAfterSalesRequestResponse rejectReturn(Long id, String adminEmail, String rejectReason) {
+        return reject(Type.RETURN, id, adminEmail, rejectReason);
+    }
 
+    @Transactional
+    public AdminAfterSalesRequestResponse receiveReturn(
+            Long id, String adminEmail, AdminReceiveReturnRequest receiveRequest) {
+        return receive(Type.RETURN, id, adminEmail, receiveRequest);
+    }
+
+    @Transactional
+    public AdminAfterSalesRequestResponse inspectReturn(
+            Long id, String adminEmail, AdminInspectReturnRequest inspectRequest) {
+        return startInspection(Type.RETURN, id, adminEmail, inspectRequest);
+    }
+
+    // Hoàn tất kiểm tra RETURN -> chờ ADMIN nhập thông tin chuyển khoản (RefundApprovalService)
+    @Transactional
+    public AdminAfterSalesRequestResponse completeInspection(
+            Long id, String adminEmail, @Valid AdminCompleteReturnInspectionRequest inspectRequest) {
         User admin = getAdminUser(adminEmail);
+        AfterSalesRequest request = getRequestForUpdate(Type.RETURN, id);
 
-        AfterSalesRequest request = getRequestForUpdate(id);
+        requireStatus(request, RequestStatus.INSPECTING, "hoàn tất kiểm tra");
+        int acceptedQuantity = validateInspectionResult(request, inspectRequest);
+        String note = inspectRequest.getInspectionNote().trim();
 
-        validatePending(request);
+        markInspected(request, admin, acceptedQuantity, note);
+        changeStatus(request, RequestStatus.WAITING_REFUND_INFO, admin, note);
 
-        AfterSalesConstants.RequestStatus oldStatus =
-                request.getStatus();
-
-        request.setStatus(
-                AfterSalesConstants.RequestStatus.REJECTED
-        );
-
-        request.setRejectReason(rejectReason.trim());
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.REJECTED.name(),
-                admin,
-                "ADMIN từ chối yêu cầu RETURN: " + rejectReason.trim()
-        );
-
-        AfterSalesRequest saved =
-                afterSalesRequestRepository.save(request);
-
-        sendAfterSalesEmailAfterCommit(saved, false);
-
-        return afterSalesMapper.toAdminResponse(saved);
-    }
-
-    // ==================== COMMON ====================
-
-    // Lấy ADMIN
-    private User getAdminUser(String email) {
-        return userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "Không tìm thấy ADMIN"
-                        )
-                );
-    }
-
-    // Khóa yêu cầu RETURN để tránh hai ADMIN xử lý cùng lúc
-    private AfterSalesRequest getRequestForUpdate(Long id) {
-        return afterSalesRequestRepository
-                .findByIdAndTypeForUpdate(
-                        id,
-                        AfterSalesConstants.Type.RETURN
-                )
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.INVALID_REQUEST,
-                                "Không tìm thấy yêu cầu RETURN"
-                        )
-                );
-    }
-
-    // Khóa yêu cầu EXCHANGE để tránh hai ADMIN xử lý cùng lúc
-    private AfterSalesRequest getExchangeRequestForUpdate(Long id) {
-        return afterSalesRequestRepository
-                .findByIdAndTypeForUpdate(
-                        id,
-                        AfterSalesConstants.Type.EXCHANGE
-                )
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.INVALID_REQUEST,
-                                "Không tìm thấy yêu cầu EXCHANGE"
-                        )
-                );
-    }
-
-    // Chỉ cho phép xử lý yêu cầu PENDING
-    private void validatePending(AfterSalesRequest request) {
-        if (request.getStatus()
-                != AfterSalesConstants.RequestStatus.PENDING) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Yêu cầu RETURN đã được xử lý, không thể thao tác lại"
-            );
-        }
-    }
-
-    // Lưu lịch sử
-    private void saveHistory(
-            AfterSalesRequest request,
-            String oldStatus,
-            String newStatus,
-            User admin,
-            String note
-    ) {
-        statusHistoryRepository.save(
-                AfterSalesStatusHistory.builder()
-                        .request(request)
-                        .oldStatus(oldStatus)
-                        .newStatus(newStatus)
-                        .changedBy(admin)
-                        .note(note)
-                        .build()
-        );
+        return save(request);
     }
 
     // ==================== EXCHANGE ====================
 
-    // 1. Danh sách yêu cầu EXCHANGE
     @Transactional(readOnly = true)
-    public List<AdminAfterSalesRequestResponse> getExchangeRequests(
-            String status
-    ) {
-        List<AfterSalesRequest> requests;
-
-        if (!StringUtils.hasText(status)) {
-            requests = afterSalesRequestRepository
-                    .findByTypeOrderByCreatedAtDesc(
-                            AfterSalesConstants.Type.EXCHANGE
-                    );
-        } else {
-            AfterSalesConstants.RequestStatus requestStatus;
-
-            try {
-                requestStatus = AfterSalesConstants.RequestStatus.valueOf(
-                        status.trim().toUpperCase()
-                );
-            } catch (IllegalArgumentException ex) {
-                throw new BusinessException(
-                        ErrorCode.INVALID_REQUEST,
-                        "Trạng thái yêu cầu không hợp lệ"
-                );
-            }
-
-            requests = afterSalesRequestRepository
-                    .findByTypeAndStatusOrderByCreatedAtDesc(
-                            AfterSalesConstants.Type.EXCHANGE,
-                            requestStatus
-                    );
-        }
-
-        return requests.stream()
-                .map(afterSalesMapper::toAdminResponse)
-                .toList();
+    public List<AdminAfterSalesRequestResponse> getExchangeRequests(String status) {
+        return listRequests(Type.EXCHANGE, status);
     }
 
-    // 2. Chi tiết yêu cầu EXCHANGE
     @Transactional(readOnly = true)
     public AdminAfterSalesRequestResponse getExchangeDetail(Long id) {
-        AfterSalesRequest request = afterSalesRequestRepository
-                .findById(id)
-                .filter(item ->
-                        item.getType() == AfterSalesConstants.Type.EXCHANGE
-                )
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.INVALID_REQUEST,
-                                "Không tìm thấy yêu cầu EXCHANGE"
-                        )
-                );
-
-        return afterSalesMapper.toAdminResponse(request);
+        return getDetail(Type.EXCHANGE, id);
     }
 
-    // 3. ADMIN duyệt EXCHANGE
     @Transactional
-    public AdminAfterSalesRequestResponse approveExchange(
-            Long id,
-            String adminEmail,
-            String adminNote
-    ) {
-        User admin = getAdminUser(adminEmail);
-        AfterSalesRequest request = getExchangeRequestForUpdate(id);
-
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.PENDING) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Yêu cầu EXCHANGE không ở trạng thái PENDING"
-            );
-        }
-
-        AfterSalesConstants.RequestStatus oldStatus = request.getStatus();
-
-        request.setStatus(AfterSalesConstants.RequestStatus.APPROVED);
-        request.setApprovedBy(admin);
-        request.setApprovedAt(LocalDateTime.now());
-
-        if (StringUtils.hasText(adminNote)) {
-            request.setAdminNote(adminNote.trim());
-        }
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.APPROVED.name(),
-                admin,
-                StringUtils.hasText(adminNote)
-                        ? adminNote.trim()
-                        : "ADMIN chấp nhận yêu cầu EXCHANGE"
-        );
-
-        AfterSalesRequest saved =
-                afterSalesRequestRepository.save(request);
-
-        sendAfterSalesEmailAfterCommit(saved, true);
-
-        return afterSalesMapper.toAdminResponse(saved);
+    public AdminAfterSalesRequestResponse approveExchange(Long id, String adminEmail, String adminNote) {
+        return approve(Type.EXCHANGE, id, adminEmail, adminNote);
     }
 
-    // 4. ADMIN từ chối EXCHANGE
     @Transactional
-    public AdminAfterSalesRequestResponse rejectExchange(
-            Long id,
-            String adminEmail,
-            String rejectReason
-    ) {
-        if (!StringUtils.hasText(rejectReason)) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng nhập lý do từ chối"
-            );
-        }
-
-        User admin = getAdminUser(adminEmail);
-        AfterSalesRequest request = getExchangeRequestForUpdate(id);
-
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.PENDING) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Yêu cầu EXCHANGE không ở trạng thái PENDING"
-            );
-        }
-
-        AfterSalesConstants.RequestStatus oldStatus = request.getStatus();
-
-        request.setStatus(AfterSalesConstants.RequestStatus.REJECTED);
-        request.setRejectReason(rejectReason.trim());
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.REJECTED.name(),
-                admin,
-                "ADMIN từ chối yêu cầu EXCHANGE: " + rejectReason.trim()
-        );
-
-        AfterSalesRequest saved =
-                afterSalesRequestRepository.save(request);
-
-        sendAfterSalesEmailAfterCommit(saved, false);
-
-        return afterSalesMapper.toAdminResponse(saved);
+    public AdminAfterSalesRequestResponse rejectExchange(Long id, String adminEmail, String rejectReason) {
+        return reject(Type.EXCHANGE, id, adminEmail, rejectReason);
     }
 
-    // 5. ADMIN xác nhận đã nhận sản phẩm khách gửi về
     @Transactional
     public AdminAfterSalesRequestResponse receiveExchange(
-            Long id,
-            String adminEmail,
-            AdminReceiveReturnRequest receiveRequest
-    ) {
-        User admin = getAdminUser(adminEmail);
-        AfterSalesRequest request = getExchangeRequestForUpdate(id);
-
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.APPROVED) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chỉ được xác nhận nhận hàng khi yêu cầu ở trạng thái APPROVED"
-            );
-        }
-
-        AfterSalesConstants.RequestStatus oldStatus = request.getStatus();
-
-        request.setReceivedBy(admin);
-        request.setReceivedAt(LocalDateTime.now());
-
-        if (receiveRequest != null
-                && StringUtils.hasText(receiveRequest.getReturnTrackingCode())) {
-            request.setReturnTrackingCode(
-                    receiveRequest.getReturnTrackingCode().trim()
-            );
-        }
-
-        if (receiveRequest != null
-                && StringUtils.hasText(receiveRequest.getAdminNote())) {
-            String newNote = "Tiếp nhận hàng đổi: "
-                    + receiveRequest.getAdminNote().trim();
-
-            String currentNote = request.getAdminNote();
-
-            request.setAdminNote(
-                    StringUtils.hasText(currentNote)
-                            ? currentNote + "\n" + newNote
-                            : newNote
-            );
-        }
-
-        request.setStatus(AfterSalesConstants.RequestStatus.RECEIVED);
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.RECEIVED.name(),
-                admin,
-                receiveRequest != null
-                        && StringUtils.hasText(receiveRequest.getAdminNote())
-                        ? receiveRequest.getAdminNote().trim()
-                        : "ADMIN xác nhận đã nhận sản phẩm đổi"
-        );
-
-        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
+            Long id, String adminEmail, AdminReceiveReturnRequest receiveRequest) {
+        return receive(Type.EXCHANGE, id, adminEmail, receiveRequest);
     }
 
-    // 6. ADMIN bắt đầu kiểm tra sản phẩm EXCHANGE
     @Transactional
     public AdminAfterSalesRequestResponse inspectExchange(
-            Long id,
-            String adminEmail,
-            AdminInspectReturnRequest inspectRequest
-    ) {
-        User admin = getAdminUser(adminEmail);
-        AfterSalesRequest request = getExchangeRequestForUpdate(id);
-
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.RECEIVED) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chỉ được kiểm tra khi yêu cầu ở trạng thái RECEIVED"
-            );
-        }
-
-        AfterSalesConstants.RequestStatus oldStatus = request.getStatus();
-
-        request.setStatus(AfterSalesConstants.RequestStatus.INSPECTING);
-        request.setInspectedBy(admin);
-        request.setInspectedAt(LocalDateTime.now());
-
-        if (inspectRequest != null
-                && StringUtils.hasText(inspectRequest.getInspectionNote())) {
-            request.setInspectionNote(inspectRequest.getInspectionNote().trim());
-        }
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.INSPECTING.name(),
-                admin,
-                inspectRequest != null
-                        && StringUtils.hasText(inspectRequest.getInspectionNote())
-                        ? inspectRequest.getInspectionNote().trim()
-                        : "ADMIN bắt đầu kiểm tra sản phẩm đổi"
-        );
-
-        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
+            Long id, String adminEmail, AdminInspectReturnRequest inspectRequest) {
+        return startInspection(Type.EXCHANGE, id, adminEmail, inspectRequest);
     }
 
-    // 7. ADMIN hoàn tất kiểm tra và tính tiền chênh lệch
+    // Xem trước tiền chênh lệch: không lưu dữ liệu, không trừ kho
+    @Transactional(readOnly = true)
+    public AdminExchangePricePreviewResponse previewExchangePrice(
+            Long id, Integer acceptedQuantity, Long targetVariantId) {
+        AfterSalesRequest request = findRequest(Type.EXCHANGE, id);
+
+        requireStatus(request, RequestStatus.INSPECTING, "xem trước giá");
+        validateAcceptedQuantity(request, acceptedQuantity);
+
+        if (targetVariantId == null) {
+            throw error("Vui lòng chọn variant muốn đổi");
+        }
+        ProductVariant targetVariant = productVariantRepository.findById(targetVariantId)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.ITEM_UNAVAILABLE, "Không tìm thấy sản phẩm/phiên bản muốn đổi"));
+        requireSellable(targetVariant);
+
+        return calculateExchangePrice(request, acceptedQuantity, targetVariant, BigDecimal.ZERO);
+    }
+
+    // Hoàn tất kiểm tra EXCHANGE: chốt sản phẩm mới + tiền chênh lệch -> WAITING_EXCHANGE
     @Transactional
     public AdminAfterSalesRequestResponse completeExchangeInspection(
-            Long id,
-            String adminEmail,
-            @Valid AdminCompleteReturnInspectionRequest inspectRequest
-    ) {
+            Long id, String adminEmail, @Valid AdminCompleteReturnInspectionRequest inspectRequest) {
         User admin = getAdminUser(adminEmail);
+        AfterSalesRequest request = getRequestForUpdate(Type.EXCHANGE, id);
 
-        AfterSalesRequest request = getExchangeRequestForUpdate(id);
+        requireStatus(request, RequestStatus.INSPECTING, "hoàn tất kiểm tra");
+        int acceptedQuantity = validateInspectionResult(request, inspectRequest);
 
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.INSPECTING) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chỉ được hoàn tất kiểm tra khi yêu cầu ở trạng thái INSPECTING"
-            );
-        }
-
-        if (inspectRequest == null
-                || !StringUtils.hasText(inspectRequest.getInspectionNote())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng nhập kết luận kiểm tra sản phẩm"
-            );
-        }
-
-        Integer acceptedQuantity = inspectRequest.getAcceptedQuantity();
-
-        if (acceptedQuantity == null
-                || acceptedQuantity <= 0
-                || acceptedQuantity > request.getQuantity()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Số lượng được chấp nhận phải lớn hơn 0 và không vượt quá số lượng yêu cầu"
-            );
-        }
-
-        // Kiểm tra tổng số lượng RETURN + EXCHANGE đã sử dụng
-        validateAcceptedAfterSalesQuantity(request, acceptedQuantity);
-
-        // ADMIN bắt buộc phải chọn variant muốn đổi
         if (inspectRequest.getTargetVariantId() == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng chọn phiên bản sản phẩm muốn đổi"
-            );
+            throw error("Vui lòng chọn phiên bản sản phẩm muốn đổi");
         }
-
-        // Tìm và khóa variant
+        // Khóa variant để giá/trạng thái không đổi giữa chừng
         ProductVariant targetVariant = productVariantRepository
                 .findByIdForUpdate(inspectRequest.getTargetVariantId())
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.INVALID_REQUEST,
-                                "Không tìm thấy phiên bản sản phẩm đổi"
-                        )
-                );
+                .orElseThrow(() -> error("Không tìm thấy phiên bản sản phẩm đổi"));
+        requireSellable(targetVariant);
 
-        if (!"ACTIVE".equalsIgnoreCase(targetVariant.getStatus())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Variant đổi hàng hiện không hoạt động"
-            );
-        }
-
-        if (targetVariant.getPrice() == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Phiên bản sản phẩm đổi chưa có giá"
-            );
-        }
-
-        // Tạm thời miễn phí vận chuyển.
-        // Cần thay bằng chính sách phí vận chuyển thực tế nếu có.
+        // Tạm thời miễn phí vận chuyển
         BigDecimal shippingFee = BigDecimal.ZERO;
+        AdminExchangePricePreviewResponse price =
+                calculateExchangePrice(request, acceptedQuantity, targetVariant, shippingFee);
+        boolean mustPay = price.getPriceDifference().compareTo(BigDecimal.ZERO) > 0;
 
-        // Tính tiền chênh lệch
-        AdminExchangePricePreviewResponse preview = calculateExchangePrice(
-                request,
-                acceptedQuantity,
-                targetVariant,
-                shippingFee
-        );
-
-        BigDecimal priceDifference = preview.getPriceDifference();
-
-        // Tạo thông tin EXCHANGE vì CUSTOMER chưa tạo entity này
-        AfterSalesExchange exchange = AfterSalesExchange.builder()
+        afterSalesExchangeRepository.save(AfterSalesExchange.builder()
                 .request(request)
                 .targetVariant(targetVariant)
                 .shippingFee(shippingFee)
-                .oldProductAmount(preview.getOldProductAmount())
-                .oldVoucherDiscount(preview.getOldVoucherDiscount())
-                .oldNetAmount(preview.getOldNetAmount())
-                .newProductAmount(preview.getNewProductAmount())
-                .priceDifference(priceDifference)
-                .paymentStatus(
-                        priceDifference.compareTo(BigDecimal.ZERO) > 0
-                                ? "PENDING"
-                                : "NOT_REQUIRED"
-                )
-                .build();
+                .oldProductAmount(price.getOldProductAmount())
+                .oldVoucherDiscount(price.getOldVoucherDiscount())
+                .oldNetAmount(price.getOldNetAmount())
+                .newProductAmount(price.getNewProductAmount())
+                .priceDifference(price.getPriceDifference())
+                .paymentStatus(mustPay ? "PENDING" : "NOT_REQUIRED")
+                .build());
 
-        // Lưu entity EXCHANGE
-        afterSalesExchangeRepository.save(exchange);
+        String note = inspectRequest.getInspectionNote().trim();
+        markInspected(request, admin, acceptedQuantity, note);
+        changeStatus(request, RequestStatus.WAITING_EXCHANGE, admin, note);
 
-        // Cập nhật yêu cầu
-        request.setAcceptedQuantity(acceptedQuantity);
-        request.setInspectedBy(admin);
-        request.setInspectedAt(LocalDateTime.now());
-        request.setInspectionNote(inspectRequest.getInspectionNote().trim());
-        request.setStatus(AfterSalesConstants.RequestStatus.WAITING_EXCHANGE);
-
-        saveHistory(
-                request,
-                AfterSalesConstants.RequestStatus.INSPECTING.name(),
-                AfterSalesConstants.RequestStatus.WAITING_EXCHANGE.name(),
-                admin,
-                inspectRequest.getInspectionNote().trim()
-        );
-
-        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
+        return save(request);
     }
 
-    // 8. ADMIN xác nhận khách đã thanh toán tiền chênh lệch qua Zalo
+    // ADMIN xác nhận khách đã chuyển tiền chênh lệch (qua Zalo)
     @Transactional
-    public AdminAfterSalesRequestResponse confirmExchangePayment(
-            Long id,
-            String adminEmail
-    ) {
+    public AdminAfterSalesRequestResponse confirmExchangePayment(Long id, String adminEmail) {
         User admin = getAdminUser(adminEmail);
-        AfterSalesRequest request = getExchangeRequestForUpdate(id);
+        AfterSalesRequest request = getRequestForUpdate(Type.EXCHANGE, id);
 
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.WAITING_EXCHANGE) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Yêu cầu EXCHANGE không ở trạng thái WAITING_EXCHANGE"
-            );
-        }
+        requireStatus(request, RequestStatus.WAITING_EXCHANGE, "xác nhận thanh toán");
 
         AfterSalesExchange exchange = request.getExchange();
-
         if (exchange == null || exchange.getPriceDifference() == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Không tìm thấy thông tin thanh toán đổi hàng"
-            );
+            throw error("Không tìm thấy thông tin thanh toán đổi hàng");
         }
-
         if (exchange.getPriceDifference().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Yêu cầu này không cần thanh toán thêm"
-            );
+            throw error("Yêu cầu này không cần thanh toán thêm");
         }
-
         if ("PAID".equals(exchange.getPaymentStatus())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Khoản chênh lệch đã được xác nhận thanh toán"
-            );
+            throw error("Khoản chênh lệch đã được xác nhận thanh toán");
         }
 
         exchange.setPaymentStatus("PAID");
         exchange.setPaymentConfirmedAt(LocalDateTime.now());
 
-        saveHistory(
-                request,
-                request.getStatus().name(),
-                request.getStatus().name(),
-                admin,
-                "ADMIN xác nhận khách đã thanh toán tiền chênh lệch qua Zalo"
-        );
+        // Trạng thái yêu cầu không đổi, chỉ ghi lịch sử
+        saveHistory(request, request.getStatus(), request.getStatus(), admin,
+                "ADMIN xác nhận khách đã thanh toán tiền chênh lệch qua Zalo");
 
-        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
+        return save(request);
     }
 
-    // ==================== COMMON EXCHANGE PRICE ====================
+    // Hoàn tất đổi hàng: trừ kho sản phẩm mới, lưu mã vận đơn -> COMPLETED
+    @Transactional
+    public AdminAfterSalesRequestResponse completeExchange(
+            Long id, String adminEmail, @Valid AdminCompleteExchangeRequest completeRequest) {
+        User admin = getAdminUser(adminEmail);
+        AfterSalesRequest request = getRequestForUpdate(Type.EXCHANGE, id);
 
-    // Dùng chung công thức tính tiền cho preview và hoàn tất kiểm tra
+        requireStatus(request, RequestStatus.WAITING_EXCHANGE, "hoàn tất đổi hàng");
+
+        if (completeRequest == null || !StringUtils.hasText(completeRequest.getOutboundTrackingCode())) {
+            throw error("Vui lòng nhập mã vận đơn giao sản phẩm mới");
+        }
+        String trackingCode = completeRequest.getOutboundTrackingCode().trim();
+
+        AfterSalesExchange exchange = request.getExchange();
+        if (exchange == null || exchange.getTargetVariant() == null) {
+            throw error("Không tìm thấy thông tin sản phẩm đổi");
+        }
+
+        Integer quantity = request.getAcceptedQuantity();
+        if (quantity == null || quantity <= 0) {
+            throw error("Số lượng sản phẩm đổi không hợp lệ");
+        }
+
+        // Phải trả thêm thì phải PAID; không phải trả thì phải NOT_REQUIRED
+        BigDecimal difference = exchange.getPriceDifference();
+        if (difference == null) {
+            throw error("Chưa có thông tin tiền chênh lệch");
+        }
+        boolean mustPay = difference.compareTo(BigDecimal.ZERO) > 0;
+        if (mustPay && !"PAID".equals(exchange.getPaymentStatus())) {
+            throw error("Khách hàng chưa thanh toán tiền chênh lệch");
+        }
+        if (!mustPay && !"NOT_REQUIRED".equals(exchange.getPaymentStatus())) {
+            throw error("Trạng thái thanh toán không hợp lệ");
+        }
+
+        // Khóa variant để hai giao dịch không cùng xuất kho
+        ProductVariant targetVariant = productVariantRepository
+                .findByIdForUpdate(exchange.getTargetVariant().getId())
+                .orElseThrow(() -> error("Không tìm thấy phiên bản sản phẩm đổi"));
+
+        if (!"ACTIVE".equalsIgnoreCase(targetVariant.getStatus())) {
+            throw error("Sản phẩm đổi hiện không còn kinh doanh");
+        }
+        if (targetVariant.getStockQuantity() == null || targetVariant.getStockQuantity() < quantity) {
+            throw error("Sản phẩm đổi không đủ số lượng tồn kho");
+        }
+
+        targetVariant.setStockQuantity(targetVariant.getStockQuantity() - quantity);
+        productVariantRepository.save(targetVariant);
+
+        exchange.setOutboundTrackingCode(trackingCode);
+        request.setCompletedAt(LocalDateTime.now());
+        changeStatus(request, RequestStatus.COMPLETED, admin,
+                "ADMIN hoàn tất đổi hàng. Mã vận đơn: " + trackingCode);
+
+        return save(request);
+    }
+
+    // ==================== DÙNG CHUNG CHO RETURN VÀ EXCHANGE ====================
+
+    // Danh sách theo loại, lọc thêm theo trạng thái nếu có
+    private List<AdminAfterSalesRequestResponse> listRequests(Type type, String status) {
+        List<AfterSalesRequest> requests = StringUtils.hasText(status)
+                ? afterSalesRequestRepository.findByTypeAndStatusOrderByCreatedAtDesc(type, parseStatus(status))
+                : afterSalesRequestRepository.findByTypeOrderByCreatedAtDesc(type);
+
+        return requests.stream().map(afterSalesMapper::toAdminResponse).toList();
+    }
+
+    private AdminAfterSalesRequestResponse getDetail(Type type, Long id) {
+        return afterSalesMapper.toAdminResponse(findRequest(type, id));
+    }
+
+    // PENDING -> APPROVED, gửi email cho khách
+    private AdminAfterSalesRequestResponse approve(Type type, Long id, String adminEmail, String adminNote) {
+        User admin = getAdminUser(adminEmail);
+        AfterSalesRequest request = getRequestForUpdate(type, id);
+
+        requireStatus(request, RequestStatus.PENDING, "duyệt");
+
+        request.setApprovedBy(admin);
+        request.setApprovedAt(LocalDateTime.now());
+        if (StringUtils.hasText(adminNote)) {
+            request.setAdminNote(adminNote.trim());
+        }
+
+        changeStatus(request, RequestStatus.APPROVED, admin,
+                StringUtils.hasText(adminNote) ? adminNote.trim() : "ADMIN chấp nhận yêu cầu " + type);
+
+        AfterSalesRequest saved = afterSalesRequestRepository.save(request);
+        sendAfterSalesEmailAfterCommit(saved, true);
+        return afterSalesMapper.toAdminResponse(saved);
+    }
+
+    // PENDING -> REJECTED (bắt buộc có lý do), gửi email cho khách
+    private AdminAfterSalesRequestResponse reject(Type type, Long id, String adminEmail, String rejectReason) {
+        if (!StringUtils.hasText(rejectReason)) {
+            throw error("Vui lòng nhập lý do từ chối");
+        }
+        String reason = rejectReason.trim();
+
+        User admin = getAdminUser(adminEmail);
+        AfterSalesRequest request = getRequestForUpdate(type, id);
+
+        requireStatus(request, RequestStatus.PENDING, "từ chối");
+
+        request.setRejectReason(reason);
+        changeStatus(request, RequestStatus.REJECTED, admin,
+                "ADMIN từ chối yêu cầu " + type + ": " + reason);
+
+        AfterSalesRequest saved = afterSalesRequestRepository.save(request);
+        sendAfterSalesEmailAfterCommit(saved, false);
+        return afterSalesMapper.toAdminResponse(saved);
+    }
+
+    // APPROVED -> RECEIVED: đã nhận hàng khách gửi về
+    private AdminAfterSalesRequestResponse receive(
+            Type type, Long id, String adminEmail, AdminReceiveReturnRequest body) {
+        User admin = getAdminUser(adminEmail);
+        AfterSalesRequest request = getRequestForUpdate(type, id);
+
+        requireStatus(request, RequestStatus.APPROVED, "xác nhận nhận hàng");
+
+        request.setReceivedBy(admin);
+        request.setReceivedAt(LocalDateTime.now());
+
+        String trackingCode = body != null ? body.getReturnTrackingCode() : null;
+        if (StringUtils.hasText(trackingCode)) {
+            request.setReturnTrackingCode(trackingCode.trim());
+        }
+
+        String note = body != null ? body.getAdminNote() : null;
+        if (StringUtils.hasText(note)) {
+            appendAdminNote(request, "Tiếp nhận " + itemLabel(type) + ": " + note.trim());
+        }
+
+        changeStatus(request, RequestStatus.RECEIVED, admin,
+                StringUtils.hasText(note) ? note.trim() : "ADMIN xác nhận đã nhận " + itemLabel(type));
+
+        return save(request);
+    }
+
+    // RECEIVED -> INSPECTING: bắt đầu kiểm tra hàng
+    private AdminAfterSalesRequestResponse startInspection(
+            Type type, Long id, String adminEmail, AdminInspectReturnRequest body) {
+        User admin = getAdminUser(adminEmail);
+        AfterSalesRequest request = getRequestForUpdate(type, id);
+
+        requireStatus(request, RequestStatus.RECEIVED, "kiểm tra");
+
+        request.setInspectedBy(admin);
+        request.setInspectedAt(LocalDateTime.now());
+
+        String note = body != null ? body.getInspectionNote() : null;
+        if (StringUtils.hasText(note)) {
+            request.setInspectionNote(note.trim());
+        }
+
+        changeStatus(request, RequestStatus.INSPECTING, admin,
+                StringUtils.hasText(note) ? note.trim() : "ADMIN bắt đầu kiểm tra " + itemLabel(type));
+
+        return save(request);
+    }
+
+    // Ghi kết quả kiểm tra (dùng cho cả RETURN và EXCHANGE)
+    private void markInspected(AfterSalesRequest request, User admin, int acceptedQuantity, String note) {
+        request.setAcceptedQuantity(acceptedQuantity);
+        request.setInspectedBy(admin);
+        request.setInspectedAt(LocalDateTime.now());
+        request.setInspectionNote(note);
+    }
+
+    // ==================== TÍNH TIỀN ĐỔI HÀNG ====================
+
+    /**
+     * Chênh lệch = giá mới - (giá cũ - phần voucher phân bổ cho món cũ), không âm.
+     * Dùng chung cho xem trước và hoàn tất kiểm tra để hai nơi luôn ra cùng một số.
+     */
     private AdminExchangePricePreviewResponse calculateExchangePrice(
-            AfterSalesRequest request,
-            Integer acceptedQuantity,
-            ProductVariant targetVariant,
-            BigDecimal shippingFee
-    ) {
+            AfterSalesRequest request, Integer quantity, ProductVariant targetVariant, BigDecimal shippingFee) {
+        BigDecimal qty = BigDecimal.valueOf(quantity);
+
         BigDecimal oldUnitPrice = request.getOrderItem().getUnitPrice();
+        BigDecimal oldProductAmount = oldUnitPrice.multiply(qty);
 
-        BigDecimal oldProductAmount = oldUnitPrice
-                .multiply(BigDecimal.valueOf(acceptedQuantity));
-
+        // Voucher của đơn chia theo tỷ lệ giá trị món này trên tạm tính
         BigDecimal oldVoucherDiscount = BigDecimal.ZERO;
-
         Order order = request.getOrder();
-
         if (order.getSubtotalAmount() != null
                 && order.getSubtotalAmount().compareTo(BigDecimal.ZERO) > 0
                 && order.getDiscountAmount() != null) {
-
             oldVoucherDiscount = order.getDiscountAmount()
                     .multiply(oldProductAmount)
-                    .divide(
-                            order.getSubtotalAmount(),
-                            2,
-                            RoundingMode.HALF_UP
-                    );
+                    .divide(order.getSubtotalAmount(), 2, RoundingMode.HALF_UP);
         }
-
         BigDecimal oldNetAmount = oldProductAmount.subtract(oldVoucherDiscount);
 
         BigDecimal newUnitPrice = targetVariant.getPrice();
+        BigDecimal newProductAmount = newUnitPrice.multiply(qty);
 
-        BigDecimal newProductAmount = newUnitPrice
-                .multiply(BigDecimal.valueOf(acceptedQuantity));
-
-        BigDecimal priceDifference = newProductAmount
-                .subtract(oldNetAmount)
+        BigDecimal priceDifference = newProductAmount.subtract(oldNetAmount)
                 .max(BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
 
@@ -738,7 +442,7 @@ public class AdminAfterSalesService {
                 .targetVariantId(targetVariant.getId())
                 .targetVariantName(targetVariant.getName())
                 .targetVariantSku(targetVariant.getSku())
-                .acceptedQuantity(acceptedQuantity)
+                .acceptedQuantity(quantity)
                 .oldUnitPrice(oldUnitPrice)
                 .oldProductAmount(oldProductAmount)
                 .oldVoucherDiscount(oldVoucherDiscount)
@@ -752,496 +456,146 @@ public class AdminAfterSalesService {
                 .build();
     }
 
-    // API xem trước giá đổi hàng, không lưu dữ liệu và không trừ kho
-
-    @Transactional(readOnly = true)
-    public AdminExchangePricePreviewResponse previewExchangePrice(
-            Long id,
-            Integer acceptedQuantity,
-            Long targetVariantId
-    ) {
-        // 1. Tìm yêu cầu EXCHANGE
-        AfterSalesRequest request = afterSalesRequestRepository
-                .findById(id)
-                .filter(item ->
-                        item.getType() == AfterSalesConstants.Type.EXCHANGE
-                )
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.INVALID_REQUEST,
-                                "Không tìm thấy yêu cầu EXCHANGE"
-                        )
-                );
-
-        // 2. Chỉ preview khi đang kiểm tra
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.INSPECTING) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chỉ được xem trước giá khi yêu cầu ở trạng thái INSPECTING"
-            );
+    // Variant đổi sang phải đang bán và có giá
+    private void requireSellable(ProductVariant variant) {
+        if (!"ACTIVE".equalsIgnoreCase(variant.getStatus())) {
+            throw error("Variant đổi hàng hiện không hoạt động");
         }
-
-        // 3. Kiểm tra số lượng
-        if (acceptedQuantity == null
-                || acceptedQuantity <= 0
-                || acceptedQuantity > request.getQuantity()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Số lượng được chấp nhận không hợp lệ"
-            );
+        if (variant.getPrice() == null) {
+            throw error("Phiên bản sản phẩm đổi chưa có giá");
         }
-
-        // 4. Kiểm tra tổng số lượng RETURN + EXCHANGE đã sử dụng
-        validateAcceptedAfterSalesQuantity(request, acceptedQuantity);
-
-        // 5. Kiểm tra variant ADMIN chọn
-        if (targetVariantId == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng chọn variant muốn đổi"
-            );
-        }
-
-        ProductVariant targetVariant = productVariantRepository
-                .findById(targetVariantId)
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.ITEM_UNAVAILABLE,
-                                "Không tìm thấy sản phẩm/phiên bản muốn đổi"
-                        )
-                );
-
-        // 6. Kiểm tra variant hoạt động
-        if (!"ACTIVE".equals(targetVariant.getStatus())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Variant đổi hàng hiện không hoạt động"
-            );
-        }
-
-        // 7. Kiểm tra giá
-        if (targetVariant.getPrice() == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Phiên bản sản phẩm đổi chưa có giá"
-            );
-        }
-
-        // 8. Tính giá đổi hàng
-        BigDecimal shippingFee = BigDecimal.ZERO;
-
-        return calculateExchangePrice(
-                request,
-                acceptedQuantity,
-                targetVariant,
-                shippingFee
-        );
     }
 
-    // ==================== RESPONSE MAPPING ====================
+    // ==================== KIỂM TRA DỮ LIỆU ====================
 
-    // ==================== RETURN PROCESSING ====================
-
-    // 5. ADMIN xác nhận đã nhận hàng hoàn trả
-    @Transactional
-    public AdminAfterSalesRequestResponse receiveReturn(
-            Long id,
-            String adminEmail,
-            AdminReceiveReturnRequest receiveRequest
-    ) {
-        User admin = getAdminUser(adminEmail);
-
-        AfterSalesRequest request = getRequestForUpdate(id);
-
-        if (request.getStatus()
-                != AfterSalesConstants.RequestStatus.APPROVED) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chỉ được xác nhận nhận hàng khi yêu cầu ở trạng thái APPROVED"
-            );
+    // Kết quả kiểm tra phải có kết luận và số lượng hợp lệ; trả về số lượng chấp nhận
+    private int validateInspectionResult(AfterSalesRequest request,
+                                         AdminCompleteReturnInspectionRequest body) {
+        if (body == null || !StringUtils.hasText(body.getInspectionNote())) {
+            throw error("Vui lòng nhập kết luận kiểm tra sản phẩm");
         }
-
-        AfterSalesConstants.RequestStatus oldStatus =
-                request.getStatus();
-
-        request.setReceivedBy(admin);
-        request.setReceivedAt(LocalDateTime.now());
-
-        if (receiveRequest != null
-                && StringUtils.hasText(receiveRequest.getReturnTrackingCode())) {
-            request.setReturnTrackingCode(
-                    receiveRequest.getReturnTrackingCode().trim()
-            );
-        }
-
-        if (receiveRequest != null
-                && StringUtils.hasText(receiveRequest.getAdminNote())) {
-            String newNote = "Tiếp nhận hàng: "
-                    + receiveRequest.getAdminNote().trim();
-
-            String currentNote = request.getAdminNote();
-
-            request.setAdminNote(
-                    StringUtils.hasText(currentNote)
-                            ? currentNote + "\n" + newNote
-                            : newNote
-            );
-        }
-
-        request.setStatus(
-                AfterSalesConstants.RequestStatus.RECEIVED
-        );
-
-        String historyNote = receiveRequest != null
-                && StringUtils.hasText(receiveRequest.getAdminNote())
-                ? receiveRequest.getAdminNote().trim()
-                : "ADMIN xác nhận đã nhận hàng hoàn trả";
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.RECEIVED.name(),
-                admin,
-                historyNote
-        );
-
-        return afterSalesMapper.toAdminResponse(
-                afterSalesRequestRepository.save(request)
-        );
+        validateAcceptedQuantity(request, body.getAcceptedQuantity());
+        return body.getAcceptedQuantity();
     }
 
-    // ADMIN bắt đầu kiểm tra sản phẩm hoàn trả
-    @Transactional
-    public AdminAfterSalesRequestResponse inspectReturn(
-            Long id,
-            String adminEmail,
-            AdminInspectReturnRequest inspectRequest
-    ) {
-        User admin = getAdminUser(adminEmail);
-
-        AfterSalesRequest request = getRequestForUpdate(id);
-
-        if (request.getStatus()
-                != AfterSalesConstants.RequestStatus.RECEIVED) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chỉ được kiểm tra khi yêu cầu ở trạng thái RECEIVED"
-            );
+    /**
+     * 1 <= số lượng chấp nhận <= số lượng khách yêu cầu, và tổng số lượng
+     * RETURN + EXCHANGE (còn hiệu lực) của cùng món hàng không vượt số đã mua.
+     */
+    private void validateAcceptedQuantity(AfterSalesRequest request, Integer acceptedQuantity) {
+        if (acceptedQuantity == null || acceptedQuantity <= 0 || acceptedQuantity > request.getQuantity()) {
+            throw error("Số lượng được chấp nhận phải lớn hơn 0 và không vượt quá số lượng yêu cầu");
         }
 
-        AfterSalesConstants.RequestStatus oldStatus =
-                request.getStatus();
-
-        request.setStatus(
-                AfterSalesConstants.RequestStatus.INSPECTING
-        );
-
-        request.setInspectedBy(admin);
-        request.setInspectedAt(LocalDateTime.now());
-
-        if (inspectRequest != null
-                && StringUtils.hasText(inspectRequest.getInspectionNote())) {
-
-            request.setInspectionNote(
-                    inspectRequest.getInspectionNote().trim()
-            );
-        }
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.INSPECTING.name(),
-                admin,
-                inspectRequest != null
-                        && StringUtils.hasText(inspectRequest.getInspectionNote())
-                        ? inspectRequest.getInspectionNote().trim()
-                        : "ADMIN bắt đầu kiểm tra sản phẩm hoàn trả"
-        );
-
-        return afterSalesMapper.toAdminResponse(
-                afterSalesRequestRepository.save(request)
-        );
-    }
-
-    @Transactional
-    public AdminAfterSalesRequestResponse completeInspection(
-            Long id,
-            String adminEmail,
-            @Valid AdminCompleteReturnInspectionRequest inspectRequest
-    ) {
-        User admin = getAdminUser(adminEmail);
-
-        AfterSalesRequest request = getRequestForUpdate(id);
-
-        if (request.getStatus() != AfterSalesConstants.RequestStatus.INSPECTING) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chỉ được hoàn tất kiểm tra khi yêu cầu ở trạng thái INSPECTING"
-            );
-        }
-
-        if (inspectRequest == null
-                || !StringUtils.hasText(inspectRequest.getInspectionNote())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng nhập kết luận kiểm tra sản phẩm"
-            );
-        }
-
-        Integer acceptedQuantity = inspectRequest.getAcceptedQuantity();
-
-        if (acceptedQuantity == null
-                || acceptedQuantity <= 0
-                || acceptedQuantity > request.getQuantity()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Số lượng được chấp nhận phải lớn hơn 0 và không vượt quá số lượng yêu cầu"
-            );
-        }
-
-        // Kiểm tra tổng số lượng RETURN + EXCHANGE đã sử dụng
-        validateAcceptedAfterSalesQuantity(request, acceptedQuantity);
-
-        AfterSalesConstants.RequestStatus oldStatus = request.getStatus();
-
-        request.setAcceptedQuantity(acceptedQuantity);
-        request.setInspectedBy(admin);
-        request.setInspectedAt(LocalDateTime.now());
-        request.setInspectionNote(inspectRequest.getInspectionNote().trim());
-
-        // Bước tiếp theo: ADMIN nhập thông tin chuyển khoản (RefundApprovalService)
-        request.setStatus(
-                AfterSalesConstants.RequestStatus.WAITING_REFUND_INFO
-        );
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.WAITING_REFUND_INFO.name(),
-                admin,
-                inspectRequest.getInspectionNote().trim()
-        );
-
-        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
-    }
-
-    // ==================== VALIDATION ====================
-
-    private void validateAcceptedAfterSalesQuantity(
-            AfterSalesRequest currentRequest,
-            Integer acceptedQuantity
-    ) {
-        List<AfterSalesRequest> existingRequests =
-                afterSalesRequestRepository.findByOrderItem_Id(
-                        currentRequest.getOrderItem().getId()
-                );
-
-        int usedQuantity = existingRequests.stream()
-                .filter(item -> !item.getId().equals(currentRequest.getId()))
-                .filter(item ->
-                        item.getType() == AfterSalesConstants.Type.RETURN
-                                || item.getType() == AfterSalesConstants.Type.EXCHANGE
-                )
-                .filter(item ->
-                        item.getStatus() != AfterSalesConstants.RequestStatus.REJECTED
-                                && item.getStatus() != AfterSalesConstants.RequestStatus.CANCELLED
-                )
-                .mapToInt(item ->
-                        item.getAcceptedQuantity() != null
-                                ? item.getAcceptedQuantity()
-                                : item.getQuantity()
-                )
+        int usedByOthers = afterSalesRequestRepository.findByOrderItem_Id(request.getOrderItem().getId())
+                .stream()
+                .filter(other -> !other.getId().equals(request.getId()))
+                .filter(other -> other.getType() == Type.RETURN || other.getType() == Type.EXCHANGE)
+                .filter(other -> other.getStatus() != RequestStatus.REJECTED
+                        && other.getStatus() != RequestStatus.CANCELLED)
+                .mapToInt(other -> other.getAcceptedQuantity() != null
+                        ? other.getAcceptedQuantity()
+                        : other.getQuantity())
                 .sum();
 
-        int totalQuantity = usedQuantity + acceptedQuantity;
-
-        if (totalQuantity > currentRequest.getOrderItem().getQuantity()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Tổng số lượng RETURN và EXCHANGE vượt quá số lượng đã mua"
-            );
+        if (usedByOthers + acceptedQuantity > request.getOrderItem().getQuantity()) {
+            throw error("Tổng số lượng RETURN và EXCHANGE vượt quá số lượng đã mua");
         }
     }
 
-    // ==================== COMPLETE EXCHANGE ====================
-
-    // ADMIN hoàn tất đổi hàng và xuất kho sản phẩm mới
-    @Transactional
-    public AdminAfterSalesRequestResponse completeExchange(
-            Long id,
-            String adminEmail,
-            @Valid AdminCompleteExchangeRequest completeRequest
-    ) {
-        User admin = getAdminUser(adminEmail);
-
-        AfterSalesRequest request = getExchangeRequestForUpdate(id);
-
-        if (request.getStatus()
-                != AfterSalesConstants.RequestStatus.WAITING_EXCHANGE) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Yêu cầu EXCHANGE không ở trạng thái WAITING_EXCHANGE"
-            );
+    // Đúng trạng thái mới cho thao tác, ví dụ: "Chỉ được kiểm tra khi yêu cầu ở trạng thái RECEIVED"
+    private void requireStatus(AfterSalesRequest request, RequestStatus expected, String action) {
+        if (request.getStatus() != expected) {
+            throw error("Chỉ được " + action + " khi yêu cầu ở trạng thái " + expected
+                    + " (hiện tại: " + request.getStatus() + ")");
         }
+    }
 
-        if (completeRequest == null
-                || !StringUtils.hasText(
-                completeRequest.getOutboundTrackingCode()
-        )) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Vui lòng nhập mã vận đơn giao sản phẩm mới"
-            );
+    private RequestStatus parseStatus(String status) {
+        try {
+            return RequestStatus.valueOf(status.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw error("Trạng thái yêu cầu không hợp lệ");
         }
+    }
 
-        AfterSalesExchange exchange = request.getExchange();
+    // ==================== TIỆN ÍCH ====================
 
-        if (exchange == null || exchange.getTargetVariant() == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Không tìm thấy thông tin sản phẩm đổi"
-            );
-        }
+    private User getAdminUser(String email) {
+        return userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy ADMIN"));
+    }
 
-        Integer acceptedQuantity = request.getAcceptedQuantity();
+    // Đọc thường (không khóa), dùng cho xem danh sách / chi tiết / xem trước giá
+    private AfterSalesRequest findRequest(Type type, Long id) {
+        return afterSalesRequestRepository.findById(id)
+                .filter(item -> item.getType() == type)
+                .orElseThrow(() -> error("Không tìm thấy yêu cầu " + type));
+    }
 
-        if (acceptedQuantity == null || acceptedQuantity <= 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Số lượng sản phẩm đổi không hợp lệ"
-            );
-        }
+    // Đọc có khóa (SELECT ... FOR UPDATE) để hai ADMIN không xử lý cùng lúc
+    private AfterSalesRequest getRequestForUpdate(Type type, Long id) {
+        return afterSalesRequestRepository.findByIdAndTypeForUpdate(id, type)
+                .orElseThrow(() -> error("Không tìm thấy yêu cầu " + type));
+    }
 
-        // Kiểm tra khách đã thanh toán tiền chênh lệch chưa
-        BigDecimal priceDifference = exchange.getPriceDifference();
+    // Đổi trạng thái + ghi một dòng lịch sử (khách xem được ở trang tiến độ)
+    private void changeStatus(AfterSalesRequest request, RequestStatus newStatus, User admin, String note) {
+        RequestStatus oldStatus = request.getStatus();
+        request.setStatus(newStatus);
+        saveHistory(request, oldStatus, newStatus, admin, note);
+    }
 
-        if (priceDifference == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Chưa có thông tin tiền chênh lệch"
-            );
-        }
+    private void saveHistory(AfterSalesRequest request, RequestStatus oldStatus,
+                             RequestStatus newStatus, User admin, String note) {
+        statusHistoryRepository.save(AfterSalesStatusHistory.builder()
+                .request(request)
+                .oldStatus(oldStatus.name())
+                .newStatus(newStatus.name())
+                .changedBy(admin)
+                .note(note)
+                .build());
+    }
 
-        if (priceDifference.compareTo(BigDecimal.ZERO) > 0
-                && !"PAID".equals(exchange.getPaymentStatus())) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Khách hàng chưa thanh toán tiền chênh lệch"
-            );
-        }
-
-        if (priceDifference.compareTo(BigDecimal.ZERO) == 0
-                && !"NOT_REQUIRED".equals(exchange.getPaymentStatus())) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Trạng thái thanh toán không hợp lệ"
-            );
-        }
-
-        // Khóa variant để tránh hai giao dịch cùng xuất kho
-        ProductVariant targetVariant = productVariantRepository
-                .findByIdForUpdate(exchange.getTargetVariant().getId())
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.INVALID_REQUEST,
-                                "Không tìm thấy phiên bản sản phẩm đổi"
-                        )
-                );
-
-        // Kiểm tra trạng thái sản phẩm
-        if (!"ACTIVE".equalsIgnoreCase(targetVariant.getStatus())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Sản phẩm đổi hiện không còn kinh doanh"
-            );
-        }
-
-        // Kiểm tra tồn kho
-        if (targetVariant.getStockQuantity() == null
-                || targetVariant.getStockQuantity() < acceptedQuantity) {
-
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Sản phẩm đổi không đủ số lượng tồn kho"
-            );
-        }
-
-        // Trừ tồn kho
-        targetVariant.setStockQuantity(
-                targetVariant.getStockQuantity() - acceptedQuantity
-        );
-
-        productVariantRepository.save(targetVariant);
-
-        // Lưu mã vận đơn giao sản phẩm mới
-        exchange.setOutboundTrackingCode(
-                completeRequest.getOutboundTrackingCode().trim()
-        );
-
-        // Hoàn tất yêu cầu
-        AfterSalesConstants.RequestStatus oldStatus = request.getStatus();
-
-        request.setStatus(AfterSalesConstants.RequestStatus.COMPLETED);
-        request.setCompletedAt(LocalDateTime.now());
-
-        saveHistory(
-                request,
-                oldStatus.name(),
-                AfterSalesConstants.RequestStatus.COMPLETED.name(),
-                admin,
-                "ADMIN hoàn tất đổi hàng. Mã vận đơn: "
-                        + completeRequest.getOutboundTrackingCode().trim()
-        );
-
+    private AdminAfterSalesRequestResponse save(AfterSalesRequest request) {
         return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
     }
 
-    // Gửi email sau khi database commit thành công
-    private void sendAfterSalesEmailAfterCommit(
-            AfterSalesRequest request,
-            boolean approved
-    ) {
+    // Nối thêm ghi chú, không ghi đè ghi chú cũ
+    private void appendAdminNote(AfterSalesRequest request, String newNote) {
+        String current = request.getAdminNote();
+        request.setAdminNote(StringUtils.hasText(current) ? current + "\n" + newNote : newNote);
+    }
+
+    // "hàng hoàn trả" / "sản phẩm đổi" cho câu ghi chú
+    private String itemLabel(Type type) {
+        return type == Type.EXCHANGE ? "sản phẩm đổi" : "hàng hoàn trả";
+    }
+
+    private BusinessException error(String message) {
+        return new BusinessException(ErrorCode.INVALID_REQUEST, message);
+    }
+
+    // Gửi email SAU khi DB commit: email lỗi cũng không làm hỏng thao tác của ADMIN
+    private void sendAfterSalesEmailAfterCommit(AfterSalesRequest request, boolean approved) {
         String email = request.getUser().getEmail();
         String requestCode = request.getRequestCode();
         String requestType = request.getType().name();
         String rejectReason = request.getRejectReason();
 
-        TransactionSynchronizationManager.registerSynchronization(
-                new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        try {
-                            if (approved) {
-                                emailService.sendAfterSalesApproved(
-                                        email,
-                                        requestCode,
-                                        requestType
-                                );
-                            } else {
-                                emailService.sendAfterSalesRejected(
-                                        email,
-                                        requestCode,
-                                        requestType,
-                                        rejectReason
-                                );
-                            }
-                        } catch (Exception ex) {
-                            // Database đã commit, không làm API thất bại
-                            // chỉ vì gửi email không thành công.
-                            log.error(
-                                    "Không thể gửi email hậu mãi cho request {}",
-                                    requestCode,
-                                    ex
-                            );
-                        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    if (approved) {
+                        emailService.sendAfterSalesApproved(email, requestCode, requestType);
+                    } else {
+                        emailService.sendAfterSalesRejected(email, requestCode, requestType, rejectReason);
                     }
+                } catch (Exception ex) {
+                    log.error("Không thể gửi email hậu mãi cho request {}", requestCode, ex);
                 }
-        );
+            }
+        });
     }
 }
