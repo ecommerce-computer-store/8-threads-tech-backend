@@ -403,7 +403,7 @@ public class OrderService {
         }
 
         cancelLockedOrder(order, items, user, normalizeReason(reason));
-        auditService.log(user, "ORDER", "CANCEL_ORDER", "WARNING", true,
+        auditService.log(user, "ORDER", "CANCEL_ORDER", "WARNING", false,
                 "orders", String.valueOf(order.getId()),
                 "Hủy đơn hàng " + order.getOrderCode() + (reason != null && !reason.isBlank() ? ": " + reason.trim() : ""));
 
