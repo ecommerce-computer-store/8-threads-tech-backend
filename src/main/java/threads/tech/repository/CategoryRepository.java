@@ -13,6 +13,10 @@ public interface CategoryRepository
 
     boolean existsBySlugAndIdNot(String slug, Long id);
 
+    boolean existsByNameIgnoreCase(String name);
+
+    boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
+
     // Lấy danh sách danh mục cha
     List<Category> findByParentIsNullAndStatus(String status);
 

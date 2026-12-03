@@ -1,5 +1,6 @@
 package threads.tech.dto.request.coupon;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -13,11 +14,11 @@ import java.time.LocalDateTime;
 @Data
 public class CouponRequest {
     @NotBlank
-    @Size(max = 50)
+    @Size(min = 2, max = 50)
     private String code;
 
     @NotBlank
-    @Size(max = 150)
+    @Size(min = 2, max = 150)
     private String name;
 
     @Size(max = 500)
@@ -28,13 +29,16 @@ public class CouponRequest {
 
     @NotNull
     @DecimalMin(value = "0.01")
+    @DecimalMax(value = "9999999999999")
     private BigDecimal discountValue;
 
     @NotNull
     @DecimalMin(value = "0.00")
+    @DecimalMax(value = "9999999999999")
     private BigDecimal minOrderValue;
 
     @DecimalMin(value = "0.01")
+    @DecimalMax(value = "9999999999999")
     private BigDecimal maxDiscountAmount;
 
     @Min(1)

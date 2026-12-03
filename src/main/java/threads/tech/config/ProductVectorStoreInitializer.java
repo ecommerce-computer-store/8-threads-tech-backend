@@ -18,6 +18,10 @@ public class ProductVectorStoreInitializer implements CommandLineRunner {
     @Override
     public void run(String... args) {
         log.info("Indexing products in the configured VectorStore.");
-        productSearchService.indexAllProducts();
+        try {
+            productSearchService.indexAllProducts();
+        } catch (Exception ex) {
+            log.warn("Skipping startup product vector indexing: {}", ex.getMessage());
+        }
     }
 }

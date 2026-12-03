@@ -87,6 +87,23 @@ public class AfterSalesService {
             );
         }
 
+        LocalDateTime deliveredAt = order.getDeliveredAt() != null
+                ? order.getDeliveredAt()
+                : order.getReceivedAt();
+        if (deliveredAt == null) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Đơn hàng chưa có thông tin ngày giao hàng"
+            );
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (deliveredAt.isAfter(now) || deliveredAt.isBefore(now.minusDays(7))) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    "Đã quá thời hạn trả hàng 7 ngày kể từ ngày giao hàng"
+            );
+        }
+
         // 5. Khóa sản phẩm trong đơn hàng
         OrderItem orderItem = orderItemRepository
                 .findByIdForUpdate(request.getOrderItemId())

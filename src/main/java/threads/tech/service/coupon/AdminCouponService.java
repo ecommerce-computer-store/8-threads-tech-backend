@@ -22,6 +22,7 @@ import threads.tech.repository.CouponRepository;
 import threads.tech.repository.CouponUsageRepository;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
@@ -127,24 +128,79 @@ public class AdminCouponService {
         };
     }
 
+    private static final BigDecimal MAX_COUPON_AMOUNT = new BigDecimal("9999999999999");
+
     private void validateRequest(CouponRequest request, int usageCount) {
+        String code = normalizeCode(request.getCode());
+        if (code.length() < 2 || code.length() > 50 || !code.matches("^[A-Z0-9]+$")) {
+            throw invalidRequest("code phải từ 2 đến 50 ký tự và chỉ chứa chữ in hoa A-Z, số 0-9");
+        }
+        String name = request.getName() == null ? "" : request.getName().trim();
+        if (name.length() < 2 || name.length() > 150) {
+            throw invalidRequest("Tên chương trình phải từ 2 đến 150 ký tự");
+        }
+        if (request.getDescription() != null && request.getDescription().trim().length() > 500) {
+            throw invalidRequest("Mô tả không được vượt quá 500 ký tự");
+        }
+
         String discountType = normalizeOptional(request.getDiscountType(), DISCOUNT_TYPES, "discountType");
-        normalizeOptional(request.getStatus(), STATUSES, "status");
-        if (request.getStartsAt() != null && request.getExpiresAt() != null
-                && !request.getStartsAt().isBefore(request.getExpiresAt())) {
-            throw invalidRequest("startsAt phải trước expiresAt");
+        if (discountType == null) {
+            throw invalidRequest("discountType là bắt buộc");
+        }
+        String status = normalizeOptional(request.getStatus(), STATUSES, "status");
+        if (status == null) {
+            throw invalidRequest("status là bắt buộc");
+        }
+
+        if (request.getDiscountValue() == null || request.getDiscountValue().compareTo(BigDecimal.ZERO) <= 0) {
+            throw invalidRequest("discountValue phải lớn hơn 0");
         }
         if ("PERCENTAGE".equals(discountType)
-                && request.getDiscountValue() != null
                 && request.getDiscountValue().compareTo(new BigDecimal("100")) > 0) {
             throw invalidRequest("discountValue của khuyến mãi phần trăm không được vượt quá 100");
         }
-        if (request.getUsageLimit() != null && request.getUsageLimit() < usageCount) {
-            throw invalidRequest("usageLimit không được nhỏ hơn usageCount hiện tại");
+        if ("FIXED".equals(discountType)
+                && request.getDiscountValue().compareTo(MAX_COUPON_AMOUNT) > 0) {
+            throw invalidRequest("discountValue không được vượt quá 9,999,999,999,999");
         }
-        String code = normalizeCode(request.getCode());
-        if (code.length() > 50) {
-            throw invalidRequest("code không được vượt quá 50 ký tự sau khi chuẩn hóa");
+
+        if (request.getMinOrderValue() == null
+                || request.getMinOrderValue().compareTo(BigDecimal.ZERO) < 0
+                || request.getMinOrderValue().compareTo(MAX_COUPON_AMOUNT) > 0) {
+            throw invalidRequest("minOrderValue phải từ 0 đến 9,999,999,999,999");
+        }
+
+        if (request.getMaxDiscountAmount() != null
+                && (request.getMaxDiscountAmount().compareTo(BigDecimal.ZERO) <= 0
+                || request.getMaxDiscountAmount().compareTo(MAX_COUPON_AMOUNT) > 0)) {
+            throw invalidRequest("maxDiscountAmount phải lớn hơn 0 và tối đa 9,999,999,999,999");
+        }
+
+        if (request.getUsageLimit() != null) {
+            if (request.getUsageLimit() < 1) {
+                throw invalidRequest("usageLimit phải lớn hơn hoặc bằng 1");
+            }
+            if (request.getUsageLimit() < usageCount) {
+                throw invalidRequest("usageLimit không được nhỏ hơn usageCount hiện tại");
+            }
+        }
+
+        if (request.getPerUserUsageLimit() == null || request.getPerUserUsageLimit() < 1) {
+            throw invalidRequest("perUserUsageLimit phải từ 1 trở lên");
+        }
+        if (request.getUsageLimit() != null
+                && request.getPerUserUsageLimit() > request.getUsageLimit()) {
+            throw invalidRequest("perUserUsageLimit không được vượt quá usageLimit");
+        }
+
+        if (request.getStartsAt() == null || request.getExpiresAt() == null) {
+            throw invalidRequest("startsAt và expiresAt là bắt buộc");
+        }
+        if (!request.getStartsAt().isBefore(request.getExpiresAt())) {
+            throw invalidRequest("startsAt phải trước expiresAt");
+        }
+        if (!request.getExpiresAt().isAfter(LocalDateTime.now())) {
+            throw invalidRequest("expiresAt phải ở trong tương lai");
         }
     }
 
