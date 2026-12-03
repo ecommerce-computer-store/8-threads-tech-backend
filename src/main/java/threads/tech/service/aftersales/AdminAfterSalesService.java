@@ -1,6 +1,7 @@
 
 package threads.tech.service.aftersales;
 
+import threads.tech.mapper.AfterSalesMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +34,7 @@ import java.util.List;
 @Slf4j
 public class AdminAfterSalesService {
 
+    private final AfterSalesMapper afterSalesMapper;
     private final UserRepository userRepository;
     private final AfterSalesRequestRepository afterSalesRequestRepository;
     private final AfterSalesStatusHistoryRepository statusHistoryRepository;
@@ -78,7 +80,7 @@ public class AdminAfterSalesService {
         }
 
         return requests.stream()
-                .map(this::mapToResponse)
+                .map(afterSalesMapper::toAdminResponse)
                 .toList();
     }
 
@@ -97,7 +99,7 @@ public class AdminAfterSalesService {
                         )
                 );
 
-        return mapToResponse(request);
+        return afterSalesMapper.toAdminResponse(request);
     }
 
     // 3. ADMIN chấp nhận RETURN
@@ -142,7 +144,7 @@ public class AdminAfterSalesService {
 
         sendAfterSalesEmailAfterCommit(saved, true);
 
-        return mapToResponse(saved);
+        return afterSalesMapper.toAdminResponse(saved);
     }
 
     // 4. ADMIN từ chối RETURN
@@ -187,7 +189,7 @@ public class AdminAfterSalesService {
 
         sendAfterSalesEmailAfterCommit(saved, false);
 
-        return mapToResponse(saved);
+        return afterSalesMapper.toAdminResponse(saved);
     }
 
     // ==================== COMMON ====================
@@ -299,7 +301,7 @@ public class AdminAfterSalesService {
         }
 
         return requests.stream()
-                .map(this::mapToResponse)
+                .map(afterSalesMapper::toAdminResponse)
                 .toList();
     }
 
@@ -318,7 +320,7 @@ public class AdminAfterSalesService {
                         )
                 );
 
-        return mapToResponse(request);
+        return afterSalesMapper.toAdminResponse(request);
     }
 
     // 3. ADMIN duyệt EXCHANGE
@@ -363,7 +365,7 @@ public class AdminAfterSalesService {
 
         sendAfterSalesEmailAfterCommit(saved, true);
 
-        return mapToResponse(saved);
+        return afterSalesMapper.toAdminResponse(saved);
     }
 
     // 4. ADMIN từ chối EXCHANGE
@@ -408,7 +410,7 @@ public class AdminAfterSalesService {
 
         sendAfterSalesEmailAfterCommit(saved, false);
 
-        return mapToResponse(saved);
+        return afterSalesMapper.toAdminResponse(saved);
     }
 
     // 5. ADMIN xác nhận đã nhận sản phẩm khách gửi về
@@ -467,7 +469,7 @@ public class AdminAfterSalesService {
                         : "ADMIN xác nhận đã nhận sản phẩm đổi"
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
     }
 
     // 6. ADMIN bắt đầu kiểm tra sản phẩm EXCHANGE
@@ -509,7 +511,7 @@ public class AdminAfterSalesService {
                         : "ADMIN bắt đầu kiểm tra sản phẩm đổi"
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
     }
 
     // 7. ADMIN hoàn tất kiểm tra và tính tiền chênh lệch
@@ -633,7 +635,7 @@ public class AdminAfterSalesService {
                 inspectRequest.getInspectionNote().trim()
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
     }
 
     // 8. ADMIN xác nhận khách đã thanh toán tiền chênh lệch qua Zalo
@@ -686,7 +688,7 @@ public class AdminAfterSalesService {
                 "ADMIN xác nhận khách đã thanh toán tiền chênh lệch qua Zalo"
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
     }
 
     // ==================== COMMON EXCHANGE PRICE ====================
@@ -838,135 +840,6 @@ public class AdminAfterSalesService {
 
     // ==================== RESPONSE MAPPING ====================
 
-    private AdminAfterSalesRequestResponse mapToResponse(
-            AfterSalesRequest request
-    ) {
-        User customer = request.getUser();
-
-        List<String> imageUrls = request.getAttachments()
-                .stream()
-                .map(AfterSalesAttachment::getUrl)
-                .toList();
-
-        AfterSalesRefund refund = request.getRefund();
-        AfterSalesExchange exchange = request.getExchange();
-
-        return AdminAfterSalesRequestResponse.builder()
-                .id(request.getId())
-                .requestCode(request.getRequestCode())
-                .type(request.getType().name())
-
-                .orderCode(request.getOrder().getOrderCode())
-                .orderItemId(request.getOrderItem().getId())
-                .productName(request.getOrderItem().getProductName())
-
-                .quantity(request.getQuantity())
-                .acceptedQuantity(request.getAcceptedQuantity())
-
-                .reasonCode(
-                        request.getReasonCode() != null
-                                ? request.getReasonCode().name()
-                                : null
-                )
-                .description(request.getDescription())
-                .status(request.getStatus().name())
-
-                .customerName(customer.getFullName())
-                .customerEmail(customer.getEmail())
-                .customerPhone(request.getOrder().getCustomerPhone())
-
-                .imageUrls(imageUrls)
-
-                .rejectReason(request.getRejectReason())
-                .adminNote(request.getAdminNote())
-                .inspectionNote(request.getInspectionNote())
-
-                .approvedByName(
-                        request.getApprovedBy() != null
-                                ? request.getApprovedBy().getFullName()
-                                : null
-                )
-                .approvedAt(request.getApprovedAt())
-
-                // Thông tin hoàn tiền
-                .refundCode(refund != null ? refund.getRefundCode() : null)
-                .originalAmount(refund != null ? refund.getOriginalAmount() : null)
-                .discountAmount(refund != null ? refund.getDiscountAmount() : null)
-                .shippingRefundAmount(
-                        refund != null ? refund.getShippingRefundAmount() : null
-                )
-                .shippingDeductionAmount(
-                        refund != null ? refund.getShippingDeductionAmount() : null
-                )
-                .refundAmount(refund != null ? refund.getAmount() : null)
-                .refundMethod(
-                        refund != null && refund.getMethod() != null
-                                ? refund.getMethod().name()
-                                : null
-                )
-                .refundStatus(
-                        refund != null && refund.getStatus() != null
-                                ? refund.getStatus().name()
-                                : null
-                )
-
-                .bankName(refund != null ? refund.getBankName() : null)
-                .bankAccountNumber(
-                        refund != null ? refund.getBankAccountNumber() : null
-                )
-                .bankAccountName(
-                        refund != null ? refund.getBankAccountName() : null
-                )
-
-                // Thông tin đổi hàng
-                .targetVariantId(
-                        exchange != null && exchange.getTargetVariant() != null
-                                ? exchange.getTargetVariant().getId()
-                                : null
-                )
-                .targetVariantName(
-                        exchange != null && exchange.getTargetVariant() != null
-                                ? exchange.getTargetVariant().getName()
-                                : null
-                )
-                .targetVariantSku(
-                        exchange != null && exchange.getTargetVariant() != null
-                                ? exchange.getTargetVariant().getSku()
-                                : null
-                )
-
-                .oldProductAmount(
-                        exchange != null ? exchange.getOldProductAmount() : null
-                )
-                .oldVoucherDiscount(
-                        exchange != null ? exchange.getOldVoucherDiscount() : null
-                )
-                .oldNetAmount(
-                        exchange != null ? exchange.getOldNetAmount() : null
-                )
-                .newProductAmount(
-                        exchange != null ? exchange.getNewProductAmount() : null
-                )
-                .priceDifference(
-                        exchange != null ? exchange.getPriceDifference() : null
-                )
-                .shippingFee(
-                        exchange != null ? exchange.getShippingFee() : null
-                )
-                .paymentStatus(
-                        exchange != null ? exchange.getPaymentStatus() : null
-                )
-                .paymentConfirmedAt(
-                        exchange != null ? exchange.getPaymentConfirmedAt() : null
-                )
-                .outboundTrackingCode(
-                        exchange != null ? exchange.getOutboundTrackingCode() : null
-                )
-
-                .createdAt(request.getCreatedAt())
-                .build();
-    }
-
     // ==================== RETURN PROCESSING ====================
 
     // 5. ADMIN xác nhận đã nhận hàng hoàn trả
@@ -1033,7 +906,7 @@ public class AdminAfterSalesService {
                 historyNote
         );
 
-        return mapToResponse(
+        return afterSalesMapper.toAdminResponse(
                 afterSalesRequestRepository.save(request)
         );
     }
@@ -1087,7 +960,7 @@ public class AdminAfterSalesService {
                         : "ADMIN bắt đầu kiểm tra sản phẩm hoàn trả"
         );
 
-        return mapToResponse(
+        return afterSalesMapper.toAdminResponse(
                 afterSalesRequestRepository.save(request)
         );
     }
@@ -1151,7 +1024,7 @@ public class AdminAfterSalesService {
                 inspectRequest.getInspectionNote().trim()
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
     }
 
     // ==================== VALIDATION ====================
@@ -1326,7 +1199,7 @@ public class AdminAfterSalesService {
                         + completeRequest.getOutboundTrackingCode().trim()
         );
 
-        return mapToResponse(afterSalesRequestRepository.save(request));
+        return afterSalesMapper.toAdminResponse(afterSalesRequestRepository.save(request));
     }
 
     // Gửi email sau khi database commit thành công

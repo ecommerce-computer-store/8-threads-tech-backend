@@ -46,6 +46,11 @@ public interface OrderMapper {
     // ===== Helper =====
 
     default String formatDeliveryAddress(Order order) {
+        return deliveryAddressOf(order);
+    }
+
+    /** "12 Nguyễn Huệ, Phường Sài Gòn, ..." (bỏ qua phần trống); dùng chung cho OrderResponseMapper. */
+    static String deliveryAddressOf(Order order) {
         return java.util.stream.Stream.of(
                         order.getAddressLine(), order.getWard(), order.getDistrict(), order.getProvince())
                 .filter(s -> s != null && !s.isBlank())

@@ -1,5 +1,6 @@
 package threads.tech.service;
 
+import threads.tech.mapper.ShippingMethodMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,19 +13,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ShippingMethodService {
 
+    private final ShippingMethodMapper shippingMethodMapper;
     private final ShippingMethodRepository shippingMethodRepository;
 
     @Transactional(readOnly = true)
     public List<ShippingMethodResponse> getActiveMethods() {
-        return shippingMethodRepository
-                .findByStatusOrderByBaseCostAscIdAsc("ACTIVE")
-                .stream()
-                .map(method -> ShippingMethodResponse.builder()
-                        .code(method.getCode())
-                        .name(method.getName())
-                        .description(method.getDescription())
-                        .baseCost(method.getBaseCost())
-                        .build())
-                .toList();
+        return shippingMethodMapper.toResponseList(
+                shippingMethodRepository.findByStatusOrderByBaseCostAscIdAsc("ACTIVE")
+        );
     }
 }

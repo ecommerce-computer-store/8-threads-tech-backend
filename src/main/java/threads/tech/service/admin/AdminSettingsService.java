@@ -1,5 +1,6 @@
 package threads.tech.service.admin;
 
+import threads.tech.mapper.AdminSettingsMapper;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -17,13 +18,14 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AdminSettingsService {
 
+    private final AdminSettingsMapper adminSettingsMapper;
     private final AdminNotificationSettingsRepository settingsRepository;
     private final EntityManager entityManager;
 
     @Transactional
     public AdminSettingsResponse getSettings(String currentAdminEmail) {
         AdminNotificationSettings settings = getOrCreate(currentAdminEmail);
-        return toResponse(settings);
+        return adminSettingsMapper.toResponse(settings);
     }
 
     @Transactional
@@ -56,7 +58,7 @@ public class AdminSettingsService {
         entityManager.clear();
 
         AdminNotificationSettings reloaded = settingsRepository.findById(settings.getId()).orElse(settings);
-        return toResponse(reloaded);
+        return adminSettingsMapper.toResponse(reloaded);
     }
 
     @Transactional
@@ -81,19 +83,4 @@ public class AdminSettingsService {
                 });
     }
 
-    private AdminSettingsResponse toResponse(AdminNotificationSettings settings) {
-        List<AdminSettingsResponse.RecipientDto> recipientDtos = settings.getRecipients().stream()
-                .map(r -> new AdminSettingsResponse.RecipientDto(r.getType(), r.getTarget(), r.isEnabled()))
-                .toList();
-        return new AdminSettingsResponse(
-                settings.isNotifyNewOrders(),
-                settings.isNotifyLowStock(),
-                settings.getLowStockThreshold(),
-                settings.isNotifyDailyReport(),
-                settings.getDailyReportTime(),
-                settings.isNotifySuspiciousAudit(),
-                settings.isNotifyAuditLogs(),
-                recipientDtos
-        );
-    }
 }

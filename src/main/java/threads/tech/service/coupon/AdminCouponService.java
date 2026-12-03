@@ -1,5 +1,6 @@
 package threads.tech.service.coupon;
 
+import threads.tech.mapper.CouponMapper;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -35,6 +36,7 @@ public class AdminCouponService {
     private static final Set<String> DISCOUNT_TYPES = Set.of("PERCENTAGE", "FIXED");
     private static final Set<String> STATUSES = Set.of("ACTIVE", "INACTIVE");
 
+    private final CouponMapper couponMapper;
     private final CouponRepository couponRepository;
     private final CouponUsageRepository couponUsageRepository;
 
@@ -61,13 +63,13 @@ public class AdminCouponService {
         Pageable pageable = PageRequest.of(page, size, Sort.by(direction, normalizedSort));
         Page<CouponResponse> result = couponRepository.findAll(
                         buildSpecification(search, normalizedStatus), pageable)
-                .map(this::toResponse);
+                .map(couponMapper::toResponse);
         return new PageResponse<>(result.getContent(), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages(), result.isLast());
     }
 
     public CouponResponse getCoupon(Long id) {
-        return toResponse(findCoupon(id));
+        return couponMapper.toResponse(findCoupon(id));
     }
 
     @Transactional
@@ -81,7 +83,7 @@ public class AdminCouponService {
         Coupon coupon = new Coupon();
         applyRequest(coupon, request, code);
         coupon.setUsageCount(0);
-        return toResponse(couponRepository.save(coupon));
+        return couponMapper.toResponse(couponRepository.save(coupon));
     }
 
     @Transactional
@@ -94,7 +96,7 @@ public class AdminCouponService {
         }
 
         applyRequest(coupon, request, code);
-        return toResponse(couponRepository.save(coupon));
+        return couponMapper.toResponse(couponRepository.save(coupon));
     }
 
     @Transactional
@@ -165,30 +167,6 @@ public class AdminCouponService {
     private Coupon findCoupon(Long id) {
         return couponRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khuyến mãi"));
-    }
-
-    private CouponResponse toResponse(Coupon coupon) {
-        Integer remainingUsage = coupon.getUsageLimit() == null
-                ? null : Math.max(0, coupon.getUsageLimit() - coupon.getUsageCount());
-        return CouponResponse.builder()
-                .id(coupon.getId())
-                .code(coupon.getCode())
-                .name(coupon.getName())
-                .description(coupon.getDescription())
-                .discountType(coupon.getDiscountType())
-                .discountValue(coupon.getDiscountValue())
-                .minOrderValue(coupon.getMinOrderValue())
-                .maxDiscountAmount(coupon.getMaxDiscountAmount())
-                .usageLimit(coupon.getUsageLimit())
-                .usageCount(coupon.getUsageCount())
-                .remainingUsage(remainingUsage)
-                .perUserUsageLimit(coupon.getPerUserUsageLimit())
-                .startsAt(coupon.getStartsAt())
-                .expiresAt(coupon.getExpiresAt())
-                .status(coupon.getStatus())
-                .createdAt(coupon.getCreatedAt())
-                .updatedAt(coupon.getUpdatedAt())
-                .build();
     }
 
     private String normalizeCode(String code) {

@@ -1,5 +1,6 @@
 package threads.tech.service.product;
 
+import threads.tech.mapper.ProductReviewMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ import threads.tech.repository.UserRepository;
 @RequiredArgsConstructor
 public class ProductReviewService {
 
+    private final ProductReviewMapper productReviewMapper;
     private final UserRepository userRepository;
     private final OrderItemRepository orderItemRepository;
     private final ProductReviewRepository productReviewRepository;
@@ -71,14 +73,6 @@ public class ProductReviewService {
 
         review = productReviewRepository.save(review);
 
-        return ProductReviewResponse.builder()
-                .id(review.getId())
-                .productId(orderItem.getProduct().getId())
-                .orderItemId(orderItem.getId())
-                .rating(review.getRating())
-                .comment(review.getComment())
-                .tags(review.getTags())
-                .createdAt(review.getCreatedAt())
-                .build();
+        return productReviewMapper.toResponse(review);
     }
 }

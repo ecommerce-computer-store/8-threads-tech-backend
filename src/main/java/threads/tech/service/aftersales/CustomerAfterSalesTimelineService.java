@@ -1,5 +1,6 @@
 package threads.tech.service.aftersales;
 
+import threads.tech.mapper.AfterSalesMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +39,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class CustomerAfterSalesTimelineService {
 
+    private final AfterSalesMapper afterSalesMapper;
     private final AfterSalesRequestRepository requestRepository;
     private final AfterSalesStatusHistoryRepository historyRepository;
 
@@ -165,7 +167,7 @@ public class CustomerAfterSalesTimelineService {
                 request.getCreatedAt(),
                 steps,
                 historyItems,
-                mapRefund(request.getRefund())
+                afterSalesMapper.toRefundInfo(request.getRefund())
         );
     }
 
@@ -396,37 +398,7 @@ public class CustomerAfterSalesTimelineService {
             label = getStatusLabel(type, status);
         }
 
-        return new AfterSalesTimelineResponse.HistoryItem(
-                item.getOldStatus(),
-                item.getNewStatus(),
-                label,
-                item.getNote(),
-                item.getCreatedAt()
-        );
-    }
-
-    private AfterSalesTimelineResponse.RefundInfo mapRefund(
-            AfterSalesRefund refund
-    ) {
-        if (refund == null) {
-            return null;
-        }
-
-        String statusLabel = refund.getStatus() == null
-                ? null
-                : switch (refund.getStatus()) {
-            case PENDING -> "Chờ xử lý";
-            case PROCESSING -> "Đang hoàn tiền";
-            case SUCCESS -> "Đã duyệt hoàn tiền";
-            case FAILED -> "Không được duyệt";
-        };
-
-        return new AfterSalesTimelineResponse.RefundInfo(
-                refund.getStatus() != null ? refund.getStatus().name() : null,
-                statusLabel,
-                refund.getAmount(),
-                refund.getMethod() != null ? refund.getMethod().name() : null
-        );
+        return afterSalesMapper.toHistoryItem(item, label);
     }
 
     private String getStatusLabel(Type type, RequestStatus status) {
