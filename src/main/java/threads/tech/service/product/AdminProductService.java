@@ -1,6 +1,5 @@
 package threads.tech.service.product;
 
-import threads.tech.mapper.AdminProductMapper;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -22,16 +21,15 @@ import threads.tech.entity.Product;
 import threads.tech.entity.ProductVariant;
 import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
+import threads.tech.mapper.AdminProductMapper;
 import threads.tech.repository.BrandRepository;
 import threads.tech.repository.CategoryRepository;
 import threads.tech.repository.ProductRepository;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -146,6 +144,7 @@ public class AdminProductService {
             String search, Long categoryId, String status, String stockStatus) {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
+
             if (search != null && !search.isBlank()) {
                 String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
                 predicates.add(criteriaBuilder.or(
@@ -154,8 +153,7 @@ public class AdminProductService {
                         criteriaBuilder.like(criteriaBuilder.lower(
                                 criteriaBuilder.coalesce(root.get("shortDescription"), "")), pattern),
                         criteriaBuilder.like(criteriaBuilder.lower(
-                                criteriaBuilder.coalesce(root.get("description"), "")), pattern)
-                ));
+                                criteriaBuilder.coalesce(root.get("description"), "")), pattern)));
             }
             if (categoryId != null) {
                 predicates.add(criteriaBuilder.equal(root.get("category").get("id"), categoryId));
@@ -164,22 +162,20 @@ public class AdminProductService {
                 predicates.add(criteriaBuilder.equal(root.get("status"), status));
             }
             if (stockStatus != null) {
-                var stockSubquery = query.subquery(Long.class);
-                var variant = stockSubquery.from(ProductVariant.class);
-                stockSubquery.select(criteriaBuilder.sum(variant.<Integer>get("stockQuantity")).as(Long.class));
-                stockSubquery.where(
+                var stockQuery = query.subquery(Long.class);
+                var variant = stockQuery.from(ProductVariant.class);
+                stockQuery.select(criteriaBuilder.sum(variant.<Integer>get("stockQuantity")).as(Long.class));
+                stockQuery.where(
                         criteriaBuilder.equal(variant.get("product"), root),
-                        criteriaBuilder.equal(variant.get("status"), "ACTIVE")
-                );
-                var totalStock = criteriaBuilder.coalesce(stockSubquery, 0L);
-                switch (stockStatus) {
-                    case "IN_STOCK" -> predicates.add(criteriaBuilder.greaterThan(
-                            totalStock, (long) LOW_STOCK_THRESHOLD));
-                    case "LOW_STOCK" -> predicates.add(criteriaBuilder.between(
-                            totalStock, 1L, (long) LOW_STOCK_THRESHOLD));
-                    case "OUT_OF_STOCK" -> predicates.add(criteriaBuilder.equal(totalStock, 0L));
+                        criteriaBuilder.equal(variant.get("status"), "ACTIVE"));
+
+                var stock = criteriaBuilder.coalesce(stockQuery, 0L);
+                predicates.add(switch (stockStatus) {
+                    case "IN_STOCK" -> criteriaBuilder.greaterThan(stock, (long) LOW_STOCK_THRESHOLD);
+                    case "LOW_STOCK" -> criteriaBuilder.between(stock, 1L, (long) LOW_STOCK_THRESHOLD);
+                    case "OUT_OF_STOCK" -> criteriaBuilder.equal(stock, 0L);
                     default -> throw invalidRequest("stockStatus không hợp lệ");
-                }
+                });
             }
             return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
         };
