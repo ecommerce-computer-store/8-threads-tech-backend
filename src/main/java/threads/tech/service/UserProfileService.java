@@ -13,8 +13,6 @@ import threads.tech.entity.Order;
 import threads.tech.entity.OrderItem;
 import threads.tech.entity.User;
 import threads.tech.entity.UserAddress;
-import threads.tech.exception.BusinessException;
-import threads.tech.exception.ErrorCode;
 import threads.tech.mapper.OrderMapper;
 import threads.tech.service.order.OrderReceiptPolicy;
 import threads.tech.mapper.UserAddressMapper;
@@ -106,15 +104,7 @@ public class UserProfileService {
     public UserAddressResponse createAddress(String email, UserAddressRequest request) {
         User user = getUserByEmail(email);
 
-        long existingCount = addressRepository.countByUser_Id(user.getId());
-        if (existingCount >= 2) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST,
-                    "Mỗi tài khoản chỉ được lưu tối đa 2 địa chỉ"
-            );
-        }
-
-        boolean isFirst = existingCount == 0;
+        boolean isFirst = addressRepository.countByUser_Id(user.getId()) == 0;
         boolean shouldBeDefault = isFirst || Boolean.TRUE.equals(request.getIsDefault());
 
         if (shouldBeDefault) {
@@ -224,6 +214,7 @@ public class UserProfileService {
 
         // Khách tự hủy khi shop chưa xác nhận; "Đã nhận hàng" sau khi shop giao
         response.setCanCancel("PENDING".equals(order.getStatus()));
+        response.setCanPay(OrderReceiptPolicy.canPay(order));
         response.setStatusLabel(OrderReceiptPolicy.statusLabel(order));
         response.setReceived(OrderReceiptPolicy.isReceived(order));
         response.setCanConfirmReceived(OrderReceiptPolicy.canConfirmReceived(order));

@@ -1,6 +1,7 @@
 package threads.tech.service.order;
 
 import threads.tech.entity.Order;
+import threads.tech.service.payment.PaymentMethods;
 
 import java.time.LocalDateTime;
 
@@ -19,6 +20,14 @@ public final class OrderReceiptPolicy {
     public static final int AUTO_RECEIVE_DAYS = 3;
 
     private OrderReceiptPolicy() {
+    }
+
+    /** Đơn online chờ thanh toán (lần trước có thể đã thất bại) và còn trong hạn 15 phút. */
+    public static boolean canPay(Order order) {
+        return "PENDING_PAYMENT".equals(order.getStatus())
+                && PaymentMethods.isOnline(order.getPaymentMethod())
+                && order.getPaymentDeadline() != null
+                && LocalDateTime.now().isBefore(order.getPaymentDeadline());
     }
 
     public static boolean isReceived(Order order) {

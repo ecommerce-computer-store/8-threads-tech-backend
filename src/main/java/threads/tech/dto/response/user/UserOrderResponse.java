@@ -34,9 +34,13 @@ public class UserOrderResponse {
     private String cancelReason;
     private LocalDateTime deliveredAt;
     private LocalDateTime receivedAt;
+    // Hạn thanh toán online (VNPAY/MoMo); quá hạn thì đơn bị hủy tự động
+    private LocalDateTime paymentDeadline;
 
     // Tính trong UserProfileService
     private boolean canCancel;
+    // Đơn online chưa thanh toán (kể cả vừa thất bại) và còn hạn -> hiện nút THANH TOÁN
+    private boolean canPay;
     private boolean received;
     private boolean canConfirmReceived;
     private LocalDateTime autoReceiveAt;
