@@ -44,4 +44,15 @@ public interface ProductImageRepository extends JpaRepository<ProductImage, Long
     """)
     List<threads.tech.dto.response.cart.CartImageRow> findCartImageRows(
             @Param("productIds") java.util.Collection<Long> productIds);
+
+    /** Ảnh chính (không gắn biến thể) của nhiều sản phẩm: [productId, imageUrl]. Dùng cho trang danh sách. */
+    @Query("""
+    select pi.product.id, min(pi.imageUrl)
+    from ProductImage pi
+    where pi.product.id in :productIds
+      and pi.productVariant is null
+      and pi.isPrimary = true
+    group by pi.product.id
+    """)
+    List<Object[]> findPrimaryImageUrls(@Param("productIds") java.util.Collection<Long> productIds);
 }

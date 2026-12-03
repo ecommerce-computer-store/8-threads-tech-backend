@@ -45,7 +45,11 @@ public interface AfterSalesMapper {
     @Mapping(target = "bankName", source = "refund.bankName")
     @Mapping(target = "bankAccountNumber", source = "refund.bankAccountNumber")
     @Mapping(target = "bankAccountName", source = "refund.bankAccountName")
-    // Đổi hàng
+    // Đổi hàng: sản phẩm cũ
+    @Mapping(target = "productSku", source = "orderItem.productSku")
+    @Mapping(target = "oldVariantName", source = "orderItem.productVariant.name")
+    // Đổi hàng: sản phẩm mới
+    @Mapping(target = "targetProductName", source = "exchange.targetVariant.product.name")
     @Mapping(target = "targetVariantId", source = "exchange.targetVariant.id")
     @Mapping(target = "targetVariantName", source = "exchange.targetVariant.name")
     @Mapping(target = "targetVariantSku", source = "exchange.targetVariant.sku")
