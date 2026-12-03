@@ -5,14 +5,17 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import threads.tech.common.constant.AfterSalesConstants;
+import threads.tech.common.constant.RevenueMetrics;
 import threads.tech.dto.response.admin.OrderSummaryRow;
 import threads.tech.dto.response.admin.StatisticsResponse;
 import threads.tech.dto.response.admin.StatisticsResponse.*;
+import threads.tech.entity.Category;
 import threads.tech.exception.BusinessException;
 import threads.tech.exception.ErrorCode;
 import threads.tech.repository.AfterSalesExchangeRepository;
 import threads.tech.repository.AfterSalesRefundRepository;
 import threads.tech.repository.AfterSalesRequestRepository;
+import threads.tech.repository.CategoryRepository;
 import threads.tech.repository.OrderItemRepository;
 import threads.tech.repository.OrderRepository;
 
@@ -27,7 +30,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class AdminStatisticsService {
 
-    static final List<String> REVENUE_STATUSES = List.of("PENDING", "CONFIRMED", "SHIPPING", "DELIVERED");
+    static final List<String> REVENUE_STATUSES = RevenueMetrics.REVENUE_STATUSES;
     private static final int MAX_DAYS = 365;
 
     private static final Set<AfterSalesConstants.RequestStatus> REJECTED_OR_CANCELLED_STATUSES = Set.of(
@@ -38,6 +41,7 @@ public class AdminStatisticsService {
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
+    private final CategoryRepository categoryRepository;
     private final AfterSalesRequestRepository afterSalesRequestRepository;
     private final AfterSalesRefundRepository afterSalesRefundRepository;
     private final AfterSalesExchangeRepository afterSalesExchangeRepository;
@@ -99,9 +103,10 @@ public class AdminStatisticsService {
         BigDecimal curItems = BigDecimal.valueOf(nz(orderItemRepository.sumQuantity(REVENUE_STATUSES, from, to)));
         BigDecimal prevItems = BigDecimal.valueOf(nz(orderItemRepository.sumQuantity(REVENUE_STATUSES, prevFrom, from)));
 
-        BigDecimal curAov = AdminDashboardService.average(curGrossRevenue, curOrdersBd);
-        BigDecimal prevAov = AdminDashboardService.average(prevGrossRevenue, prevOrdersBd);
+        BigDecimal curAov = RevenueMetrics.averageOrderValue(curGrossRevenue, curOrdersBd);
+        BigDecimal prevAov = RevenueMetrics.averageOrderValue(prevGrossRevenue, prevOrdersBd);
 
+        RevenueBreakdown revenueBreakdown = buildRevenueBreakdown(from, to, curGrossRevenue, curRefunded, curNetRevenue);
         OrderStatusSummary orderStatusSummary = buildOrderStatusSummary(from, to);
         List<DailyStat> dailyStats = buildDailyStats(fromDate, toDate, from, to);
         List<CategoryStat> categories = buildCategoryStats(from, to);
@@ -121,6 +126,7 @@ public class AdminStatisticsService {
                 metric(curOrdersBd, prevOrdersBd),
                 metric(curItems, prevItems),
                 metric(curAov, prevAov),
+                revenueBreakdown,
                 orderStatusSummary,
                 dailyStats,
                 categories,
@@ -132,14 +138,26 @@ public class AdminStatisticsService {
     }
 
     private static Metric metric(BigDecimal current, BigDecimal previous) {
-        Double change = null;
-        if (previous.signum() != 0) {
-            change = current.subtract(previous)
-                    .multiply(BigDecimal.valueOf(100))
-                    .divide(previous, 1, RoundingMode.HALF_UP)
-                    .doubleValue();
+        RevenueMetrics.MetricValues mv = RevenueMetrics.computeMetric(current, previous);
+        return new Metric(mv.current(), mv.previous(), mv.changePercent());
+    }
+
+    private RevenueBreakdown buildRevenueBreakdown(LocalDateTime from, LocalDateTime to,
+                                                   BigDecimal grossRevenue, BigDecimal refunded, BigDecimal netRevenue) {
+        List<Object[]> rows = orderRepository.summarizeBreakdown(REVENUE_STATUSES, from, to);
+        if (rows == null || rows.isEmpty()) {
+            return new RevenueBreakdown(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    grossRevenue, refunded, netRevenue);
         }
-        return new Metric(current, previous, change);
+        Object[] row = rows.get(0);
+        return new RevenueBreakdown(
+                toBigDecimal(row[0]),
+                toBigDecimal(row[1]),
+                toBigDecimal(row[2]),
+                grossRevenue,
+                refunded,
+                netRevenue
+        );
     }
 
     private BigDecimal extractSuccessRefundAmount(List<Object[]> rows) {
@@ -212,25 +230,45 @@ public class AdminStatisticsService {
 
     private List<CategoryStat> buildCategoryStats(LocalDateTime from, LocalDateTime to) {
         List<Object[]> rows = orderItemRepository.summarizeByCategory(REVENUE_STATUSES, from, to);
-        BigDecimal totalRevenue = rows.stream()
-                .map(r -> toBigDecimal(r[3]))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        Map<Long, Object[]> statsByCategoryId = new LinkedHashMap<>();
+        BigDecimal totalRevenue = BigDecimal.ZERO;
+        for (Object[] row : rows) {
+            Long catId = toLong(row[0]);
+            statsByCategoryId.put(catId, row);
+            totalRevenue = totalRevenue.add(toBigDecimal(row[3]));
+        }
 
         List<CategoryStat> result = new ArrayList<>();
+        Set<Long> seenIds = new HashSet<>();
+
+        for (Category category : categoryRepository.findAll()) {
+            Long catId = category.getId();
+            seenIds.add(catId);
+            Object[] row = statsByCategoryId.get(catId);
+            long unitsSold = row == null ? 0L : toLong(row[2]);
+            BigDecimal rev = row == null ? BigDecimal.ZERO : toBigDecimal(row[3]);
+            double share = (totalRevenue.signum() == 0 || rev.signum() == 0) ? 0.0
+                    : rev.multiply(BigDecimal.valueOf(100))
+                    .divide(totalRevenue, 1, RoundingMode.HALF_UP)
+                    .doubleValue();
+            result.add(new CategoryStat(catId, category.getName(), unitsSold, rev, share));
+        }
+
         for (Object[] row : rows) {
+            Long catId = toLong(row[0]);
+            if (seenIds.contains(catId)) {
+                continue;
+            }
             BigDecimal rev = toBigDecimal(row[3]);
             double share = totalRevenue.signum() == 0 ? 0.0
                     : rev.multiply(BigDecimal.valueOf(100))
                     .divide(totalRevenue, 1, RoundingMode.HALF_UP)
                     .doubleValue();
-            result.add(new CategoryStat(
-                    toLong(row[0]),
-                    String.valueOf(row[1]),
-                    toLong(row[2]),
-                    rev,
-                    share
-            ));
+            result.add(new CategoryStat(catId, String.valueOf(row[1]), toLong(row[2]), rev, share));
         }
+
+        result.sort(Comparator.comparing(CategoryStat::revenue).reversed()
+                .thenComparing(CategoryStat::categoryName, String.CASE_INSENSITIVE_ORDER));
         return result;
     }
 
@@ -434,17 +472,34 @@ public class AdminStatisticsService {
     }
 
     private List<AfterSalesProductStat> buildTopAfterSalesProducts(LocalDateTime from, LocalDateTime to) {
-        return afterSalesRequestRepository.findTopAfterSalesProducts(from, to, PageRequest.of(0, 5))
-                .stream()
-                .map(r -> new AfterSalesProductStat(
-                        toLong(r[0]),
-                        r[1] == null ? "" : String.valueOf(r[1]),
-                        r[2] == null ? null : String.valueOf(r[2]),
-                        toLong(r[3]),
-                        toLong(r[4]),
-                        toLong(r[5]),
-                        toBigDecimal(r[6])
-                ))
+        List<Object[]> rows = afterSalesRequestRepository.findTopAfterSalesProducts(from, to, PageRequest.of(0, 5));
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        List<Long> productIds = rows.stream().map(r -> toLong(r[0])).toList();
+        Map<Long, Long> soldMap = new HashMap<>();
+        for (Object[] soldRow : orderItemRepository.sumQuantityByProductIds(REVENUE_STATUSES, from, to, productIds)) {
+            soldMap.put(toLong(soldRow[0]), toLong(soldRow[1]));
+        }
+
+        return rows.stream()
+                .map(r -> {
+                    Long productId = toLong(r[0]);
+                    long totalQty = toLong(r[5]);
+                    long unitsSold = soldMap.getOrDefault(productId, 0L);
+                    Double issueRate = unitsSold == 0 ? null : round1(totalQty * 100.0 / unitsSold);
+                    return new AfterSalesProductStat(
+                            productId,
+                            r[1] == null ? "" : String.valueOf(r[1]),
+                            r[2] == null ? null : String.valueOf(r[2]),
+                            toLong(r[3]),
+                            toLong(r[4]),
+                            totalQty,
+                            unitsSold,
+                            issueRate,
+                            toBigDecimal(r[6])
+                    );
+                })
                 .toList();
     }
 
@@ -476,10 +531,10 @@ public class AdminStatisticsService {
     }
 
     private static double round1(double val) {
-        return Math.round(val * 10.0) / 10.0;
+        return RevenueMetrics.round1(val);
     }
 
     private static double round2(double val) {
-        return Math.round(val * 100.0) / 100.0;
+        return RevenueMetrics.round2(val);
     }
 }

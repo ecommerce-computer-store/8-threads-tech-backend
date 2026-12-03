@@ -1,5 +1,6 @@
 package threads.tech.service.admin;
 
+import threads.tech.common.constant.RevenueMetrics;
 import threads.tech.mapper.AdminCustomerMapper.OrderAgg;
 import threads.tech.mapper.AdminCustomerMapper;
 import jakarta.persistence.criteria.Join;
@@ -41,7 +42,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AdminCustomerService {
 
-    private static final List<String> REVENUE_STATUSES = List.of("PENDING", "CONFIRMED", "SHIPPING", "DELIVERED");
+    private static final List<String> REVENUE_STATUSES = RevenueMetrics.REVENUE_STATUSES;
     private static final BigDecimal VIP_SPEND_THRESHOLD = new BigDecimal("10000000");
 
     private final AdminCustomerMapper adminCustomerMapper;

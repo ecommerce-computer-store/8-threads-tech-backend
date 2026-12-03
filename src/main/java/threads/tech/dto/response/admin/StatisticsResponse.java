@@ -20,6 +20,7 @@ public record StatisticsResponse(
         Metric completedOrders,
         Metric itemsSold,
         Metric averageOrderValue,
+        RevenueBreakdown revenueBreakdown,
         OrderStatusSummary orderStatusSummary,
         List<DailyStat> dailyStats,
         List<CategoryStat> categories,
@@ -30,6 +31,15 @@ public record StatisticsResponse(
 ) {
 
     public record Metric(BigDecimal value, BigDecimal previous, Double changePercent) {}
+
+    public record RevenueBreakdown(
+            BigDecimal subtotalAmount,
+            BigDecimal discountAmount,
+            BigDecimal shippingFee,
+            BigDecimal grossRevenue,
+            BigDecimal refundedAmount,
+            BigDecimal netRevenue
+    ) {}
 
     public record OrderStatusSummary(
             long total,
@@ -129,6 +139,8 @@ public record StatisticsResponse(
             long returnCount,
             long exchangeCount,
             long totalQuantity,
+            long unitsSold,
+            Double issueRatePercent,
             BigDecimal refundedAmount
     ) {}
 }

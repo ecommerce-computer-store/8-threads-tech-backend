@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import threads.tech.common.constant.RevenueMetrics;
 import threads.tech.dto.response.admin.DashboardResponse;
 import threads.tech.dto.response.admin.DashboardResponse.DailyRevenue;
 import threads.tech.dto.response.admin.DashboardResponse.Metric;
@@ -34,7 +35,7 @@ public class AdminDashboardService {
      * Đơn được tính doanh thu: đã đặt thành công và chưa hủy.
      * Bỏ PENDING_PAYMENT (chưa trả tiền online) và CANCELLED.
      */
-    static final List<String> REVENUE_STATUSES = List.of("PENDING", "CONFIRMED", "SHIPPING", "DELIVERED");
+    static final List<String> REVENUE_STATUSES = RevenueMetrics.REVENUE_STATUSES;
 
     static final int LOW_STOCK_THRESHOLD = 10;
     private static final int MAX_DAYS = 90;
@@ -129,18 +130,12 @@ public class AdminDashboardService {
     // ===================== Hàm phụ =====================
 
     static Metric metric(BigDecimal current, BigDecimal previous) {
-        Double change = null;
-        if (previous.signum() != 0) {
-            change = current.subtract(previous)
-                    .multiply(BigDecimal.valueOf(100))
-                    .divide(previous, 1, RoundingMode.HALF_UP)
-                    .doubleValue();
-        }
-        return new Metric(current, previous, change);
+        RevenueMetrics.MetricValues mv = RevenueMetrics.computeMetric(current, previous);
+        return new Metric(mv.current(), mv.previous(), mv.changePercent());
     }
 
     static BigDecimal average(BigDecimal revenue, BigDecimal orders) {
-        return orders.signum() == 0 ? BigDecimal.ZERO : revenue.divide(orders, 0, RoundingMode.HALF_UP);
+        return RevenueMetrics.averageOrderValue(revenue, orders);
     }
 
     /** Native query trả kiểu ngày tùy driver: java.sql.Date hoặc LocalDate. */
