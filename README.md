@@ -92,23 +92,7 @@ cd 8-threads-tech-backend
 
 ### 2. Khởi động MariaDB
 
-Nếu đã cài Docker, tạo database bằng lệnh:
-
-```powershell
-docker run --name threads-tech-mariadb `
-  -e MARIADB_ROOT_PASSWORD=localpass `
-  -e MARIADB_DATABASE=eight_threads_tech `
-  -p 3306:3306 `
-  -d mariadb:11.7
-```
-
-Đợi container khởi động xong trước khi chạy ứng dụng. Nếu container đã được tạo từ trước, khởi động lại bằng:
-
-```powershell
-docker start threads-tech-mariadb
-```
-
-Nếu sử dụng máy chủ MariaDB có sẵn, hãy tạo database `eight_threads_tech` và thay thông tin kết nối ở bước tiếp theo cho phù hợp. Ứng dụng tự cập nhật các bảng JPA khi khởi động; không cần chạy file migration riêng.
+tạo database `eight_threads_tech` và thay thông tin kết nối ở bước tiếp theo cho phù hợp. Ứng dụng tự cập nhật các bảng JPA khi khởi động; không cần chạy file migration riêng.
 
 ### 3. Khai báo cấu hình cần thiết
 
