@@ -76,7 +76,7 @@ public class AdminSettingsService {
                             .notifyDailyReport(false)
                             .dailyReportTime("22:00")
                             .notifySuspiciousAudit(true)
-                            .notifyAuditLogs(false)
+                            .notifyAuditLogs(true)
                             .recipients(initial)
                             .build();
                     return settingsRepository.save(created);

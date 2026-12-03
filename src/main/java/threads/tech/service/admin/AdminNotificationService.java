@@ -246,13 +246,13 @@ public class AdminNotificationService {
     }
 
     @Scheduled(fixedDelay = 5000)
-    @Transactional(readOnly = true)
     public void pollAndNotifyNewAuditLogs() {
         try {
             if (lastPolledAuditId == null) {
                 lastPolledAuditId = auditLogRepository.findTopByOrderByIdDesc()
                         .map(AuditLog::getId)
                         .orElse(0L);
+                log.info("Khởi tạo theo dõi nhật ký hệ thống từ audit_logs.id={}", lastPolledAuditId);
                 return;
             }
 
@@ -271,6 +271,9 @@ public class AdminNotificationService {
             if (emails.isEmpty() && telegramTargets.isEmpty()) {
                 return;
             }
+
+            log.info("Phát hiện {} nhật ký hệ thống mới, đang gửi tới {} email và {} Telegram chat",
+                    newLogs.size(), emails.size(), telegramTargets.size());
 
             for (AuditLog entry : newLogs) {
                 if (entry.isSuspicious() && settings.isNotifySuspiciousAudit()) {

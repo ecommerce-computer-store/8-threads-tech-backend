@@ -43,7 +43,7 @@ public class AdminNotificationSettings extends BaseEntity {
 
     @Builder.Default
     @Column(name = "notify_audit_logs", nullable = false)
-    private boolean notifyAuditLogs = false;
+    private boolean notifyAuditLogs = true;
 
     @Column(name = "last_daily_report_date")
     private LocalDate lastDailyReportDate;
